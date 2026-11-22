@@ -1485,15 +1485,16 @@
                     const stock = varieState[item.key] || 0;
                     const consumed = statsState?.consumed?.[item.key] || 0;
                     const stats = calcolaStats(stock, consumed, days);
+                    const lastUsed = statsState?.lastUsed?.[item.key]?.toDate?.();
                     return `<tr><td>${item.label}</td><td>${stock}</td><td>${consumed}</td>
-                        <td>${stats.ready ? format(stats.weekly) : '—'}</td>
+                        <td>${lastUsed ? lastUsed.toLocaleDateString('it-IT') : '—'}</td>
                         <td>${stats.ready ? format(stats.monthly) : '—'}</td>
                         <td>${stock === 0 ? 'Esaurito' : stats.autonomy === null ? '—' : format(stats.autonomy) + ' giorni'}</td>
                         <td class="stats-buy">${stats.buy === null ? '—' : stats.buy}</td></tr>`;
                 }).join('');
                 return `<div class="stats-table-wrap"><table class="stats-table"><caption>${section}</caption>
                     <thead><tr><th scope="col">Prodotto</th><th scope="col">Scorte</th><th scope="col">Consumati</th>
-                    <th scope="col">Media / 7 gg</th><th scope="col">Media / 30 gg</th><th scope="col">Autonomia</th>
+                    <th scope="col">Ultimo</th><th scope="col">Media / 30 gg</th><th scope="col">Autonomia</th>
                     <th scope="col">Da acquistare / 30 gg</th></tr></thead><tbody>${rows}</tbody></table></div>`;
             }).join('');
         }
@@ -2074,10 +2075,14 @@
                     startedAt: firebase.firestore.FieldValue.serverTimestamp(), consumed: {}
                 };
                 const consumed = { ...(stats.consumed || {}) };
+                const lastUsed = { ...(stats.lastUsed || {}) };
                 const used = Math.max(0, oldVal - newVal);
-                if (used) consumed[item] = (Number(consumed[item]) || 0) + used;
+                if (used) {
+                    consumed[item] = (Number(consumed[item]) || 0) + used;
+                    lastUsed[item] = firebase.firestore.FieldValue.serverTimestamp();
+                }
                 transaction.set(docRef, { [item]: newVal,
-                    consumi_stats: { ...stats, consumed }
+                    consumi_stats: { ...stats, consumed, lastUsed }
                 }, { merge: true });
             }))
                 .then(() => setSyncStatus('✅ Salvato', 2000))
