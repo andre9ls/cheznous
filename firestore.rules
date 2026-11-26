@@ -32,6 +32,7 @@ service cloud.firestore {
       let oldStats = before.get('consumi_stats', {});
       let newStats = after.consumi_stats;
       let oldConsumed = oldStats.get('consumed', {});
+      let oldLastUsed = oldStats.get('lastUsed', {});
       return telefonoCondiviso()
         && use.keys().hasOnly(['uid', 'id', 'item']) && use.uid == request.auth.uid
         && use.id is string && use.id.matches('^[A-Za-z0-9-]{36}$')
@@ -39,9 +40,11 @@ service cloud.firestore {
         && after.diff(before).affectedKeys().hasOnly([item, 'consumi_stats', 'widgetUse'])
         && before.get(item, 0) is int && before.get(item, 0) > 0
         && after[item] == before[item] - 1
-        && newStats.diff(oldStats).affectedKeys().hasOnly(['consumed'])
+        && newStats.diff(oldStats).affectedKeys().hasOnly(['consumed', 'lastUsed'])
         && newStats.consumed.diff(oldConsumed).affectedKeys().hasOnly([item])
         && newStats.consumed[item] == oldConsumed.get(item, 0) + 1
+        && newStats.lastUsed.diff(oldLastUsed).affectedKeys().hasOnly([item])
+        && newStats.lastUsed[item] == request.time
         && !exists(receipt) && getAfter(receipt).data.uid == request.auth.uid
         && getAfter(receipt).data.item == item;
     }
