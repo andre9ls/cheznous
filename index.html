@@ -799,6 +799,14 @@
                     </div>
                 </div>
                 <div class="varie-row">
+                    <span>🐟 Crocchette Mochi</span>
+                    <div class="varie-controls">
+                        <button class="modal-btn" onclick="changeCount('crocchette_mochi', -1)">-1</button>
+                        <b id="count-crocchette_mochi">–</b>
+                        <button class="modal-btn" onclick="promptAdd(event, 'crocchette_mochi')">+</button>
+                    </div>
+                </div>
+                <div class="varie-row">
                     <span>🧻 Scottex</span>
                     <div class="varie-controls">
                         <button class="modal-btn" onclick="changeCount('scottex', -1)">-1</button>
@@ -1503,7 +1511,7 @@
         const varieState = {
             lavastoviglie: 0, sale: 0, cura: 0, brillantante: 0,
             lavatrice: 0, acchiappacolore: 0, ammorbidente: 0,
-            sabbietta: 0, crocchette_2_5: 0, crocchette_1_5: 0, scottex: 0, carta: 0, acqua: 0,
+            sabbietta: 0, crocchette_2_5: 0, crocchette_1_5: 0, crocchette_mochi: 0, scottex: 0, carta: 0, acqua: 0,
             collutorio_0_5: 0, collutorio_1_0: 0, dentifricio: 0, shampoo: 0,
             bagnoschiuma: 0, liquido_intimo: 0, deodorante: 0
         };
@@ -2201,6 +2209,7 @@
             { label: '🐾 Sabbietta',                key: 'sabbietta',       sezione: '🛠️ Varie', apri: apriVarie },
             { label: '🐟 Crocchette 2.5 kg',        key: 'crocchette_2_5',  sezione: '🛠️ Varie', apri: apriVarie },
             { label: '🐟 Crocchette 1.5 kg',        key: 'crocchette_1_5',  sezione: '🛠️ Varie', apri: apriVarie },
+            { label: '🐟 Crocchette Mochi',          key: 'crocchette_mochi', sezione: '🛠️ Varie', apri: apriVarie },
             { label: '🧻 Scottex',                  key: 'scottex',         sezione: '🛠️ Varie', apri: apriVarie },
             { label: '🚽 Carta Igienica',           key: 'carta',           sezione: '🛠️ Varie', apri: apriVarie },
             { label: '💧 Casse Acqua',              key: 'acqua',           sezione: '🛠️ Varie', apri: apriVarie },
