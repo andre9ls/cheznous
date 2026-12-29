@@ -748,16 +748,17 @@
             <div id="finanze-stats-content"></div>
         </details>
         <details id="piante-stats">
-            <summary>🪴 Bagnature delle piante</summary>
+            <summary>🪴 Piante</summary>
             <p>Le bagnature vengono contate una volta al giorno per pianta. Lo storico include l’ultima data disponibile e le registrazioni successive.</p>
             <div id="piante-stats-content"></div>
         </details>
-        <details open>
-            <summary>📦 Consumi di Bagno e Varie</summary>
-            <p id="stats-period" role="status">In attesa dei dati…</p>
-            <p>Le medie includono tutti i giorni dal primo monitoraggio, anche quelli senza consumi. Ogni −1 conta come un’unità consumata; le aggiunte riforniscono le scorte. Le unità corrispondono a quelle dei contatori.</p>
-            <div id="stats-content"></div>
-            <p>Le stime diventano disponibili dopo almeno 24 ore. “Da acquistare” indica le unità mancanti per coprire i prossimi 30 giorni alla media attuale, arrotondate per eccesso. L’autonomia presuppone consumi costanti.</p>
+        <details id="bagno-stats">
+            <summary>🛁 Bagno</summary>
+            <div id="bagno-stats-content"></div>
+        </details>
+        <details id="varie-stats">
+            <summary>🛠️ Varie</summary>
+            <div id="varie-stats-content"></div>
         </details>
     </dialog>
 
@@ -1679,11 +1680,11 @@
             const start = statsState?.startedAt?.toMillis?.();
             const days = start ? Math.max(0, (Date.now() - start) / 86400000) : 0;
             const format = value => value.toLocaleString('it-IT', { maximumFractionDigits: 1 });
-            document.getElementById('stats-period').textContent = start
+            const periodo = start
                 ? 'Monitoraggio dal ' + new Date(start).toLocaleDateString('it-IT') +
                     ' · ' + format(days) + ' giorni osservati.' + (days < 1 ? ' Raccolta dei primi dati in corso.' : '')
                 : 'In attesa del monitoraggio sincronizzato. I consumi precedenti non sono disponibili.';
-            document.getElementById('stats-content').innerHTML = ['🛁 Bagno', '🛠️ Varie'].map(section => {
+            for (const [id, section] of [['bagno', '🛁 Bagno'], ['varie', '🛠️ Varie']]) {
                 const rows = CONTATORI_CERCA.filter(item => item.sezione === section).map(item => {
                     const stock = varieState[item.key] || 0;
                     const consumed = statsState?.consumed?.[item.key] || 0;
@@ -1695,11 +1696,15 @@
                         <td>${stock === 0 ? 'Esaurito' : stats.autonomy === null ? '—' : format(stats.autonomy) + ' giorni'}</td>
                         <td class="stats-buy">${stats.buy === null ? '—' : stats.buy}</td></tr>`;
                 }).join('');
-                return `<div class="stats-table-wrap"><table class="stats-table"><caption>${section}</caption>
+                document.getElementById(id + '-stats-content').innerHTML = `
+                    <p role="status">${periodo}</p>
+                    <p>Le medie includono anche i giorni senza consumi. Ogni −1 conta come un’unità consumata. Le aggiunte riforniscono le scorte.</p>
+                    <div class="stats-table-wrap"><table class="stats-table" aria-label="Consumi ${section}">
                     <thead><tr><th scope="col">Prodotto</th><th scope="col">Scorte</th><th scope="col">Consumati</th>
                     <th scope="col">Ultimo</th><th scope="col">Media / 30 gg</th><th scope="col">Autonomia</th>
-                    <th scope="col">Da acquistare / 30 gg</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-            }).join('');
+                    <th scope="col">Da acquistare / 30 gg</th></tr></thead><tbody>${rows}</tbody></table></div>
+                    <p>Le stime diventano disponibili dopo 24 ore. “Da acquistare” indica quante unità mancano per i prossimi 30 giorni alla media attuale, arrotondate per eccesso. L’autonomia presuppone consumi costanti.</p>`;
+            }
         }
 
         // Stato locale (specchio del documento Firestore)
