@@ -217,6 +217,7 @@
 
         .varie-row:last-child { border-bottom: none; }
         .varie-row span { flex: 1; }
+        .varie-row small { display: block; font-size: .78rem; font-weight: normal; }
 
         .varie-controls {
             display: flex;
@@ -773,7 +774,7 @@
             <div class="varie-col">
                 <h3>🧼 Lavastoviglie</h3>
                 <div class="varie-row">
-                    <span>Pastiglie</span>
+                    <span>Pastiglie<small id="ultimo-lavastoviglie"></small></span>
                     <div class="varie-controls">
                         <button class="modal-btn" onclick="changeCount('lavastoviglie', -1)">-1</button>
                         <b id="count-lavastoviglie">–</b>
@@ -810,7 +811,7 @@
             <div class="varie-col">
                 <h3>🧺 Lavatrice</h3>
                 <div class="varie-row">
-                    <span>Pastiglie</span>
+                    <span>Pastiglie<small id="ultimo-lavatrice"></small></span>
                     <div class="varie-controls">
                         <button class="modal-btn" onclick="changeCount('lavatrice', -1)">-1</button>
                         <b id="count-lavatrice">–</b>
@@ -818,7 +819,7 @@
                     </div>
                 </div>
                 <div class="varie-row">
-                    <span>Acchiappacolore</span>
+                    <span>Acchiappacolore<small id="ultimo-acchiappacolore"></small></span>
                     <div class="varie-controls">
                         <button class="modal-btn" onclick="changeCount('acchiappacolore', -1)">-1</button>
                         <b id="count-acchiappacolore">–</b>
@@ -1613,6 +1614,14 @@
                 .finally(() => { statsInitPending = false; });
         }
 
+        const formatoUltimoUso = new Intl.DateTimeFormat('it-IT', {
+            day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+        });
+        function ultimoUso(key) {
+            const data = statsState?.lastUsed?.[key]?.toDate?.();
+            return data ? formatoUltimoUso.format(data) : '';
+        }
+
         function apriStats() {
             renderStats();
             apriPannello('stats-modal');
@@ -1679,9 +1688,9 @@
                     const stock = varieState[item.key] || 0;
                     const consumed = statsState?.consumed?.[item.key] || 0;
                     const stats = calcolaStats(stock, consumed, days);
-                    const lastUsed = statsState?.lastUsed?.[item.key]?.toDate?.();
+                    const lastUsed = ultimoUso(item.key);
                     return `<tr><td>${item.label}</td><td>${stock}</td><td>${consumed}</td>
-                        <td>${lastUsed ? lastUsed.toLocaleDateString('it-IT') : '—'}</td>
+                        <td>${lastUsed || '—'}</td>
                         <td>${stats.ready ? format(stats.monthly) : '—'}</td>
                         <td>${stock === 0 ? 'Esaurito' : stats.autonomy === null ? '—' : format(stats.autonomy) + ' giorni'}</td>
                         <td class="stats-buy">${stats.buy === null ? '—' : stats.buy}</td></tr>`;
@@ -2221,6 +2230,10 @@
             pianteModifiche = data?.piante || {};
             if (document.getElementById('piante-modal').open) renderPiante();
             statsState = data?.consumi_stats || null;
+            for (const key of ['lavastoviglie', 'lavatrice', 'acchiappacolore']) {
+                const ultimo = ultimoUso(key);
+                document.getElementById('ultimo-' + key).textContent = ultimo ? 'Ultimo uso ' + ultimo : '';
+            }
             finanzeVerifica = data?.finanze_verifica || null;
             finanzeCaricate = Array.isArray(data?.finanze_movimenti);
             for (const key in varieState) {
@@ -2349,7 +2362,8 @@
             return docRef.onSnapshot({ includeMetadataChanges: true }, snapshot => {
             updateUI(snapshot.data({ serverTimestamps: 'estimate' }));
             if (!snapshot.metadata.hasPendingWrites) avviaMonitoraggio();
-            if (!Object.values(contatoriInAttesa).some(Boolean)) setSyncStatus('✅ Sincronizzato', 2000);
+            if (snapshot.metadata.fromCache) setSyncStatus('In attesa dei dati aggiornati…');
+            else if (!snapshot.metadata.hasPendingWrites && !Object.values(contatoriInAttesa).some(Boolean)) setSyncStatus('✅ Sincronizzato', 2000);
         }, err => {
             console.error(err);
             setSyncStatus('❌ Errore connessione');
@@ -2692,6 +2706,13 @@
         const accountAutorizzati = ['andrea.novelli.to.94@gmail.com', 'michela.racca992@gmail.com'];
         let interrompiAscolto = null;
         let interrompiWidget = null;
+        // La lettura aggiorna il listener Firestore anche dopo la sospensione della scheda.
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden || !interrompiAscolto) return;
+            docRef.get({ source: 'server' }).catch(() => {
+                if (interrompiAscolto) setSyncStatus('Ultimi dati non verificati. Controlla la connessione.');
+            });
+        });
         function mostraAccesso(messaggio) {
             document.getElementById('auth-message').textContent = messaggio;
             document.getElementById('auth-gate').hidden = false;
