@@ -1944,10 +1944,10 @@
                 if (!gruppi.has(key)) gruppi.set(key, {
                     key,
                     titolo: valid ? date.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }) : 'Data non disponibile',
-                    accrediti: 0, addebiti: 0, fuori: 0, movimenti: []
+                    accrediti: 0, addebiti: 0, movimenti: []
                 });
                 const gruppo = gruppi.get(key);
-                gruppo[m.tipo === 'fuori' ? 'fuori' : m.tipo === 'accredito' ? 'accrediti' : 'addebiti'] += Math.round(Number(m.importo) * 100);
+                if (m.tipo !== 'fuori') gruppo[m.tipo === 'accredito' ? 'accrediti' : 'addebiti'] += Math.round(Number(m.importo) * 100);
                 gruppo.movimenti.push({ movimento: m, ordine: valid ? date.getTime() : 0 });
             });
             return [...gruppi.values()].sort((a, b) => b.key.localeCompare(a.key)).map(gruppo => ({
@@ -1996,7 +1996,6 @@
                         <div>Totale accrediti <strong>+ ${euro(gruppo.accrediti)}</strong></div>
                         <div>Totale addebiti <strong>− ${euro(gruppo.addebiti)}</strong></div>
                         <div>Totale <strong>${gruppo.accrediti >= gruppo.addebiti ? '+' : '−'} ${euro(Math.abs(gruppo.accrediti - gruppo.addebiti))}</strong></div>
-                        ${gruppo.fuori ? `<div>Spese fuori conto <strong>${euro(gruppo.fuori)}</strong></div>` : ''}
                     </div>
                     ${gruppo.movimenti.map(m => {
                 const isAcc = m.tipo === 'accredito';
