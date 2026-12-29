@@ -681,6 +681,11 @@
         </div>
         <p>Modifica l’ultima innaffiatura o la frequenza: la prossima data si aggiorna automaticamente.</p>
         <p id="piante-riepilogo" role="status"></p>
+        <details id="piante-stats">
+            <summary>📊 Statistiche di bagnatura</summary>
+            <p>Le bagnature vengono contate una volta al giorno per pianta. Lo storico include l’ultima data disponibile e le registrazioni successive.</p>
+            <div id="piante-stats-content"></div>
+        </details>
         <div id="piante-content"></div>
     </dialog>
 
@@ -1394,7 +1399,36 @@
             p.prossima = prossimaInnaffiatura(p.ultima, p.frequenza);
             return p;
         }
+        function dateBagnature(pianta) {
+            return [...new Set([...(Array.isArray(pianta.bagnature) ? pianta.bagnature : []), pianta.ultima])]
+                .filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+        }
+        function renderStatsPiante() {
+            const content = document.getElementById('piante-stats-content');
+            const oggi = oggiPiante();
+            const giorniTra = (a, b) => (Date.parse(b) - Date.parse(a)) / 86400000;
+            const wrap = document.createElement('div'); wrap.className = 'stats-table-wrap';
+            const table = document.createElement('table'); table.className = 'stats-table';
+            const head = table.createTHead().insertRow();
+            for (const label of ['Pianta', 'Ultimi 30 giorni', 'Totale noto', 'Intervallo medio', 'Ultima bagnatura']) {
+                const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; head.append(th);
+            }
+            const body = table.createTBody();
+            for (const base of PIANTE_INIZIALI) {
+                const p = datiPianta(base);
+                const dates = dateBagnature(p).filter(d => d <= oggi);
+                const recent = dates.filter(d => giorniTra(d, oggi) < 30).length;
+                const average = dates.length > 1 ? giorniTra(dates[0], dates[dates.length - 1]) / (dates.length - 1) : null;
+                const last = dates[dates.length - 1];
+                const values = [p.nome, recent, dates.length, average === null ? '—' : average.toLocaleString('it-IT', { maximumFractionDigits: 1 }) + ' giorni',
+                    last ? last.split('-').reverse().join('/') : '—'];
+                const row = body.insertRow();
+                for (const value of values) row.insertCell().textContent = value;
+            }
+            wrap.append(table); content.replaceChildren(wrap);
+        }
         function renderPiante() {
+            renderStatsPiante();
             const content = document.getElementById('piante-content');
             content.replaceChildren();
             const oggi = oggiPiante();
@@ -1419,7 +1453,7 @@
                         else input.max = oggi;
                         input.addEventListener('change', () => {
                             if (!input.reportValidity()) return;
-                            salvaPianta(p.id, campo, tipo === 'number' ? Number(input.value) : input.value, input);
+                            salvaPianta(p.id, campo, tipo === 'number' ? Number(input.value) : input.value, input, campo === 'ultima');
                         });
                         label.append(input); card.append(label);
                     }
@@ -1435,11 +1469,22 @@
             }
             document.getElementById('piante-riepilogo').textContent = `${PIANTE_INIZIALI.length} piante · ${scadute} da innaffiare entro oggi · ${daInnaffiareDomani} da innaffiare domani`;
         }
-        async function salvaPianta(id, campo, valore, control) {
+        async function salvaPianta(id, campo, valore, control, correggiData = false) {
             control.disabled = true;
             setSyncStatus('⏳ Salvataggio…');
             try {
-                await docRef.set({ piante: { [id]: { [campo]: valore } } }, { merge: true });
+                if (campo === 'ultima') {
+                    const base = PIANTE_INIZIALI.find(p => p.id === id);
+                    await db.runTransaction(async transaction => {
+                        const snapshot = await transaction.get(docRef);
+                        const pianta = { ...base, ...(snapshot.data()?.piante?.[id] || {}) };
+                        const precedenti = dateBagnature(pianta).filter(d => !correggiData || d !== pianta.ultima);
+                        const bagnature = [...new Set([...precedenti, valore])].sort();
+                        transaction.set(docRef, { piante: { [id]: { ultima: bagnature[bagnature.length - 1], bagnature } } }, { merge: true });
+                    });
+                } else {
+                    await docRef.set({ piante: { [id]: { [campo]: valore } } }, { merge: true });
+                }
                 setSyncStatus('✅ Salvato', 2000);
             } catch (error) {
                 setSyncStatus('❌ Errore salvataggio: riprova');
