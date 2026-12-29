@@ -606,7 +606,7 @@
             background: var(--color-surface);
             line-height: 1.6;
         }
-        .spesa-editor { position: relative; display: flex; flex: 1; background: var(--color-surface); border-radius: 12px; }
+        .spesa-editor { position: relative; display: flex; flex: auto; background: var(--color-surface); border-radius: 12px; }
         .spesa-editor .free-text-input {
             font: 16px/1.6 Arial, sans-serif;
             white-space: pre-wrap;
@@ -2206,7 +2206,7 @@
             if (!Array.isArray(intervalli)) return [];
             let fine = 0;
             return intervalli.filter(voce => {
-                if (!Number.isInteger(voce?.inizio) || voce.inizio < fine || !voce.testo ||
+                if (!Number.isInteger(voce?.inizio) || voce.inizio < fine || typeof voce.testo !== 'string' || !voce.testo ||
                     !testo.startsWith(voce.testo, voce.inizio)) return false;
                 fine = voce.inizio + voce.testo.length;
                 return true;
@@ -2237,10 +2237,10 @@
             allineaSpesa();
         }
 
-        function aggiornaCorsivi(prima, dopo, cursore, intervalli) {
+        function aggiornaCorsivi(prima, dopo, cursore, intervalli, limite = cursore) {
             const delta = dopo.length - prima.length;
             let inizio = 0;
-            while (inizio < cursore && inizio < prima.length && prima[inizio] === dopo[inizio]) inizio++;
+            while (inizio < Math.min(limite, cursore) && inizio < prima.length && prima[inizio] === dopo[inizio]) inizio++;
             let fine = prima.length;
             while (fine > inizio && fine + delta > cursore && prima[fine - 1] === dopo[fine + delta - 1]) fine--;
             const nuovi = [];
@@ -2256,8 +2256,13 @@
             return nuovi;
         }
 
+        let inizioModifica;
+        campoSpesa.addEventListener('beforeinput', () => {
+            inizioModifica = campoSpesa.selectionStart;
+        });
         campoSpesa.addEventListener('input', () => {
-            mostraSpesa(aggiornaCorsivi(testoSpesa, campoSpesa.value, campoSpesa.selectionEnd, corsiviSpesa));
+            mostraSpesa(aggiornaCorsivi(testoSpesa, campoSpesa.value, campoSpesa.selectionEnd, corsiviSpesa, inizioModifica));
+            inizioModifica = undefined;
             salvaNote('spesa_generale', campoSpesa.value);
         });
 
