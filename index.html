@@ -642,6 +642,7 @@
         }
         .ricette-azioni button:first-child { background: var(--color-green); }
         .ricette-azioni button:hover { filter: brightness(.95); }
+        #ricette-cerca { min-height: 46px; font-size: 1rem; }
         #ricette-lista { display: grid; gap: 10px; }
         #ricette-lista details { display: block; padding: 0; overflow-wrap: anywhere; line-height: 1.55; }
         #ricette-lista summary {
@@ -1074,6 +1075,9 @@
             <button type="button" class="panel-home" aria-label="Torna alla homepage" onclick="this.closest('dialog').close()">X</button>
         </div>
         <div id="ricette-catalogo">
+            <input id="ricette-cerca" type="search" class="free-text-input" autocomplete="off"
+                   placeholder="Cerca per titolo o ingrediente" aria-label="Cerca per titolo o ingrediente"
+                   aria-controls="ricette-lista">
             <div class="ricette-azioni"><button onclick="modificaRicetta()">＋ Nuova ricetta</button></div>
             <p id="ricette-esito" role="status"></p>
             <div id="ricette-lista"></div>
@@ -2301,9 +2305,12 @@
         let ricette = {};
         const ricettaForm = document.getElementById('ricetta-form');
         const catalogo = document.getElementById('ricette-catalogo');
+        const cercaRicette = document.getElementById('ricette-cerca');
+        cercaRicette.addEventListener('input', () => renderRicette());
         const esitoRicette = document.getElementById('ricette-esito');
 
         function apriRicette() {
+            cercaRicette.value = '';
             renderRicette(false);
             apriPannello('ricette-modal');
         }
@@ -2344,6 +2351,7 @@
             controls.forEach(el => el.disabled = true);
             try {
                 await docRef.set({ ricette: { [ricettaForm.dataset.id]: r } }, { merge: true });
+                cercaRicette.value = '';
                 mostraCatalogo();
                 esitoRicette.textContent = 'Ricetta salvata.';
             } catch {
@@ -2353,13 +2361,22 @@
             }
         };
 
+        function normalizzaRicercaRicette(testo) {
+            return testo.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'");
+        }
+
         function renderRicette(mantieniAperte = true) {
             const lista = document.getElementById('ricette-lista');
             const aperte = new Set(mantieniAperte
                 ? Array.from(lista.querySelectorAll('details[open]'), el => el.dataset.id)
                 : []);
-            const entries = Object.entries(ricette).sort((a,b) => a[1].titolo.localeCompare(b[1].titolo, 'it', { sensitivity: 'base' }));
-            lista.textContent = entries.length ? '' : 'Nessuna ricetta salvata.';
+            const parole = normalizzaRicercaRicette(cercaRicette.value).split(/\s+/).filter(Boolean);
+            const entries = Object.entries(ricette).filter(([, r]) => {
+                if (!parole.length) return true;
+                const testo = normalizzaRicercaRicette([r.titolo, ...r.ingredienti].join(' '));
+                return parole.every(parola => testo.includes(parola));
+            }).sort((a,b) => a[1].titolo.localeCompare(b[1].titolo, 'it', { sensitivity: 'base' }));
+            lista.textContent = entries.length ? '' : parole.length ? 'Nessuna ricetta trovata.' : 'Nessuna ricetta salvata.';
             for (const [id, r] of entries) {
                 const card = document.getElementById('ricetta-scheda').content.firstElementChild.cloneNode(true);
                 card.dataset.id = id;
