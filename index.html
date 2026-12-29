@@ -148,6 +148,21 @@
         .stats-table th:first-child, .stats-table td:first-child { text-align: left; min-width: 180px; }
         .stats-table th { background: var(--color-beige); }
         .stats-table caption { text-align: left; font-size: 1.1rem; font-weight: 700; padding: 12px 0; }
+        #farmaci-modal { padding: 16px; }
+        #farmaci-modal :is(input,textarea,button:not(.panel-home)) {
+            font: inherit; color: inherit; border: 0; border-radius: 10px; padding: 10px;
+            background: var(--color-surface);
+        }
+        #farmaci-modal button { cursor: pointer; }
+        #farmaci-modal button.primary { background: var(--color-green); font-weight: bold; }
+        #farmaci-modal :is(input,textarea) { display: block; width: 100%; margin: 4px 0 12px; }
+        #farmaci-modal form { margin-bottom: 16px; }
+        #farmaci-modal h3 { margin-bottom: 12px; }
+        #farmaci-modal table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: clamp(13px, 3.6vw, 16px); }
+        #farmaci-modal :is(td,th) { text-align: center; padding: 8px 3px; border-bottom: 1px solid var(--color-green); }
+        #farmaci-modal :is(td,th):first-child { text-align: left; overflow-wrap: anywhere; }
+        #farmaci-modal td button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+        #farmaci-modal .scaduto { color: #892619; font-weight: bold; }
         #stats-modal details { margin-bottom: 12px; min-width: 0; }
         #stats-modal summary {
             cursor: pointer; padding: 14px; border-radius: 12px; font-weight: 700;
@@ -720,6 +735,7 @@
             <button class="nav-btn" onclick="apriBevande()">🥤 Dispensa</button>
 
             <button class="nav-btn" onclick="apriBagno()">🛁 Bagno</button>
+            <button class="nav-btn" onclick="apriFarmaci()">💊 Farmaci</button>
             <button class="nav-btn" onclick="apriVarie()">🛠️ Varie</button>
 
             <button class="nav-btn">🍽️ Cene</button>
@@ -727,6 +743,36 @@
             <button class="nav-btn" onclick="apriStats()">📊 Stats</button>
         </div>
     </main>
+
+    <dialog id="farmaci-modal" class="stats-dialog" aria-labelledby="farmaci-title">
+        <div class="panel-header">
+            <h2 id="farmaci-title">💊 Farmaci</h2>
+            <button type="button" class="panel-home" aria-label="Torna alla homepage" onclick="this.closest('dialog').close()">X</button>
+        </div>
+        <div id="farmaci-azioni">
+            <button class="primary" onclick="modificaFarmaco()">+ Aggiungi farmaco</button>
+            <button onclick="modificaFarmaco(null, true)">Incolla elenco</button>
+            <p>Tocca il nome per modificare una voce.</p>
+        </div>
+        <form id="farmaci-form" hidden>
+            <h3></h3>
+            <div id="farmaci-singolo">
+                <label>Farmaco<input name="nome" maxlength="120"></label>
+                <label>Numero<input name="numero" inputmode="decimal"></label>
+                <label>Scadenza (facoltativa)<input name="scadenza" placeholder="MM/AAAA oppure ??"></label>
+            </div>
+            <label id="farmaci-multipli">Una voce per riga. Separa nome, numero e scadenza con punto e virgola o tabulazione.
+                <textarea name="elenco" rows="8" placeholder="Nome;2,5;03/2029"></textarea>
+            </label>
+            <button class="primary" type="submit">Salva</button>
+            <button type="button" onclick="chiudiModuloFarmaci()">Annulla</button>
+        </form>
+        <div id="farmaci-esito" role="status"></div>
+        <table>
+            <thead><tr><th>Farmaco</th><th>Numero</th><th>Scadenza</th></tr></thead>
+            <tbody id="farmaci-lista"></tbody>
+        </table>
+    </dialog>
 
     <dialog id="piante-modal" class="stats-dialog" aria-labelledby="piante-title">
         <div class="panel-header">
@@ -1595,6 +1641,106 @@
                 renderPiante();
             } finally { control.disabled = false; }
         }
+        let farmaci = {};
+        const formFarmaci = document.getElementById('farmaci-form');
+        const esitoFarmaci = document.getElementById('farmaci-esito');
+
+        function apriFarmaci() {
+            chiudiModuloFarmaci();
+            renderFarmaci();
+            apriPannello('farmaci-modal');
+        }
+
+        function chiudiModuloFarmaci() {
+            formFarmaci.hidden = true;
+            formFarmaci.reset();
+            document.getElementById('farmaci-azioni').hidden = false;
+            esitoFarmaci.textContent = '';
+        }
+
+        function modificaFarmaco(id = null, multipli = false) {
+            chiudiModuloFarmaci();
+            document.getElementById('farmaci-azioni').hidden = true;
+            document.getElementById('farmaci-singolo').hidden = multipli;
+            document.getElementById('farmaci-multipli').hidden = !multipli;
+            formFarmaci.hidden = false;
+            formFarmaci.dataset.id = id || '';
+            formFarmaci.querySelector('h3').textContent = multipli ? 'Incolla elenco' : id ? 'Modifica farmaco' : 'Nuovo farmaco';
+            const campi = formFarmaci.elements;
+            if (id) {
+                const f = farmaci[id];
+                campi.nome.value = f.nome;
+                campi.numero.value = String(f.numero).replace('.', ',');
+                campi.scadenza.value = f.scadenza;
+            }
+            document.getElementById('farmaci-modal').scrollTop = 0;
+            (multipli ? campi.elenco : campi.nome).focus();
+        }
+
+        function renderFarmaci() {
+            const lista = document.getElementById('farmaci-lista');
+            lista.replaceChildren();
+            const oggi = new Date();
+            const mese = oggi.getFullYear() * 100 + oggi.getMonth() + 1;
+            const ordine = f => Number(f.scadenza.slice(3) + f.scadenza.slice(0, 2)) || Infinity;
+            const voci = Object.entries(farmaci).sort(([,a],[,b]) =>
+                a.nome.localeCompare(b.nome, 'it', { numeric: true }) || ordine(a) - ordine(b));
+            for (const [id, f] of voci) {
+                const riga = lista.insertRow();
+                const btn = document.createElement('button');
+                btn.textContent = f.nome + ' ✎';
+                btn.onclick = () => modificaFarmaco(id);
+                riga.insertCell().append(btn);
+                riga.insertCell().textContent = String(f.numero).replace('.', ',');
+                const data = riga.insertCell();
+                data.textContent = f.scadenza || '—';
+                if (ordine(f) < mese) {
+                    data.className = 'scaduto';
+                    data.append(document.createElement('br'), 'Scaduto');
+                }
+            }
+        }
+
+        function leggiFarmaco(valori, indice) {
+            const [nome, quantita = '', scadenza = ''] = valori.map(v => v.trim());
+            const numero = Number(quantita.replace(',', '.'));
+            const prefisso = 'Riga ' + (indice + 1) + '. ';
+            if (!nome || nome.length > 120 || valori.length > 3) throw Error(prefisso + 'Verifica nome e colonne.');
+            if (!/^\d+([.,]\d+)?$/.test(quantita) || !Number.isFinite(numero)) throw Error(prefisso + 'Inserisci una quantità valida.');
+            if (scadenza && scadenza !== '??' && !/^(0[1-9]|1[0-2])\/[1-9]\d{3}$/.test(scadenza))
+                throw Error(prefisso + 'Usa MM/AAAA, ?? o lascia vuota la scadenza.');
+            return { nome, numero, scadenza };
+        }
+
+        formFarmaci.onsubmit = async event => {
+            event.preventDefault();
+            const c = formFarmaci.elements;
+            const righe = document.getElementById('farmaci-multipli').hidden
+                ? [[c.nome.value, c.numero.value, c.scadenza.value]]
+                : c.elenco.value.trim().split(/\r?\n/).map(r => r.split(/[;\t]/));
+            let voci;
+            try {
+                voci = righe.map(leggiFarmaco);
+            } catch (err) {
+                esitoFarmaci.textContent = err.message;
+                return;
+            }
+            const modifiche = {};
+            for (const voce of voci) modifiche[formFarmaci.dataset.id || crypto.randomUUID()] = voce;
+            const salva = formFarmaci.querySelector('[type=submit]');
+            salva.disabled = true;
+            esitoFarmaci.textContent = 'Salvataggio…';
+            try {
+                await docRef.set({ farmaci: modifiche }, { merge: true });
+                chiudiModuloFarmaci();
+                esitoFarmaci.textContent = voci.length === 1 ? 'Voce salvata' : voci.length + ' voci salvate';
+            } catch {
+                esitoFarmaci.textContent = 'Salvataggio non riuscito. Riprova.';
+            } finally {
+                salva.disabled = false;
+            }
+        }
+
         function apriPiante() { renderPiante(); apriPannello('piante-modal'); }
         setInterval(() => { if (document.getElementById('piante-modal').open && !document.activeElement.matches('#piante-content input')) renderPiante(); }, 60000);
 
@@ -2230,6 +2376,8 @@
 
         // ---- Aggiorna UI dai dati Firestore ----
         function updateUI(data) {
+            farmaci = data?.farmaci || {};
+            if (document.getElementById('farmaci-modal').open) renderFarmaci();
             ricette = data?.ricette || {};
             if (document.getElementById('ricette-modal').open) renderRicette();
             pianteModifiche = data?.piante || {};
