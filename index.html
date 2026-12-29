@@ -642,10 +642,24 @@
         }
         .ricette-azioni button:first-child { background: var(--color-green); }
         .ricette-azioni button:hover { filter: brightness(.95); }
-        #ricette-lista { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit,minmax(min(100%,320px),1fr)); }
-        #ricette-lista article { overflow-wrap: anywhere; line-height: 1.55; }
+        #ricette-lista { display: grid; gap: 10px; }
+        #ricette-lista details { display: block; padding: 0; overflow-wrap: anywhere; line-height: 1.55; }
+        #ricette-lista summary {
+            display: flex; align-items: center; justify-content: space-between;
+            gap: 14px; padding: 14px 18px; cursor: pointer; font-weight: 700;
+            list-style: none; border-radius: 16px;
+        }
+        #ricette-lista summary::-webkit-details-marker { display: none; }
+        #ricette-lista summary::after {
+            content: ""; flex: none; width: 8px; height: 8px;
+            border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+        }
+        #ricette-lista details[open] summary::after { transform: rotate(225deg); }
+        #ricette-lista summary:hover { background: #686e5014; }
+        #ricette-lista .ricetta-corpo { margin: 0 18px 18px; border-top: 2px solid var(--color-green); }
+        #ricette-lista h3 { margin: 14px 0 6px; font-size: 1rem; }
         #ricette-lista ul { padding-left: 22px; }
-        #ricette-lista p { white-space: pre-wrap; flex: 1; }
+        #ricette-lista p { white-space: pre-wrap; margin: 0; }
         #ricetta-form label { display: block; font-weight: 600; margin-bottom: 12px; }
         #ricetta-form .free-text-input { margin-top: 6px; min-height: 44px; font-weight: 400; }
     </style>
@@ -1072,16 +1086,20 @@
             <div class="ricette-azioni"><button>Salva ricetta</button><button type="button" onclick="mostraCatalogo()">Annulla</button></div>
         </form>
         <template id="ricetta-scheda">
-            <article class="spesa-card">
-                <h3 class="spesa-label"></h3>
-                <ul></ul>
-                <p></p>
-                <div class="ricette-azioni">
-                    <button>Aggiungi ingredienti alla Spesa</button>
-                    <button>Modifica</button>
-                    <button>Elimina</button>
+            <details class="spesa-card">
+                <summary></summary>
+                <div class="ricetta-corpo">
+                    <h3>Ingredienti</h3>
+                    <ul></ul>
+                    <h3>Preparazione e note</h3>
+                    <p></p>
+                    <div class="ricette-azioni">
+                        <button>Aggiungi ingredienti alla Spesa</button>
+                        <button>Modifica</button>
+                        <button>Elimina</button>
+                    </div>
                 </div>
-            </article>
+            </details>
         </template>
     </dialog>
 
@@ -2286,7 +2304,7 @@
         const esitoRicette = document.getElementById('ricette-esito');
 
         function apriRicette() {
-            renderRicette();
+            renderRicette(false);
             apriPannello('ricette-modal');
         }
 
@@ -2335,19 +2353,24 @@
             }
         };
 
-        function renderRicette() {
+        function renderRicette(mantieniAperte = true) {
             const lista = document.getElementById('ricette-lista');
-            const entries = Object.entries(ricette).sort((a,b) => a[1].titolo.localeCompare(b[1].titolo, 'it'));
+            const aperte = new Set(mantieniAperte
+                ? Array.from(lista.querySelectorAll('details[open]'), el => el.dataset.id)
+                : []);
+            const entries = Object.entries(ricette).sort((a,b) => a[1].titolo.localeCompare(b[1].titolo, 'it', { sensitivity: 'base' }));
             lista.textContent = entries.length ? '' : 'Nessuna ricetta salvata.';
             for (const [id, r] of entries) {
                 const card = document.getElementById('ricetta-scheda').content.firstElementChild.cloneNode(true);
-                card.querySelector('h3').textContent = r.titolo;
+                card.dataset.id = id;
+                card.open = aperte.has(id);
+                card.querySelector('summary').textContent = r.titolo;
                 for (const ingrediente of r.ingredienti) {
                     const li = document.createElement('li');
                     li.textContent = ingrediente;
                     card.querySelector('ul').append(li);
                 }
-                card.querySelector('p').textContent = r.testo;
+                card.querySelector('p').textContent = r.testo || 'Preparazione non inserita.';
                 const [aggiungi, modifica, elimina] = card.querySelectorAll('button');
                 aggiungi.onclick = () => aggiungiAllaSpesa(r.ingredienti);
                 modifica.onclick = () => modificaRicetta(id);
