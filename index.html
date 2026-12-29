@@ -634,6 +634,20 @@
         .auth-card button { padding: 12px 20px; border-radius: 12px; cursor: pointer; }
         #auth-message { line-height: 1.5; }
         #account-bar { position: fixed; bottom: 10px; right: 12px; z-index: 10000; }
+        .ricette-azioni { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+        .ricette-azioni button {
+            cursor: pointer; border: 1px solid #686e5055; border-radius: 12px;
+            padding: 11px 15px; font: inherit; font-weight: 600;
+            color: var(--color-text); background: var(--color-surface);
+        }
+        .ricette-azioni button:first-child { background: var(--color-green); }
+        .ricette-azioni button:hover { filter: brightness(.95); }
+        #ricette-lista { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit,minmax(min(100%,320px),1fr)); }
+        #ricette-lista article { overflow-wrap: anywhere; line-height: 1.55; }
+        #ricette-lista ul { padding-left: 22px; }
+        #ricette-lista p { white-space: pre-wrap; flex: 1; }
+        #ricetta-form label { display: block; font-weight: 600; margin-bottom: 12px; }
+        #ricetta-form .free-text-input { margin-top: 6px; min-height: 44px; font-weight: 400; }
     </style>
 </head>
 <body>
@@ -661,6 +675,7 @@
         <div class="button-grid">
             <button class="nav-btn" onclick="apriFinanze()">💶 Finanze</button>
             <button class="nav-btn" onclick="apriSpesa()">🛒 Spesa</button>
+            <button class="nav-btn" onclick="apriRicette()">📖 Ricette</button>
             <button class="nav-btn" onclick="apriFreezer()">❄️ Freezer</button>
 
             <button class="nav-btn" onclick="apriBevande()">🥤 Dispensa</button>
@@ -1036,6 +1051,37 @@
     </dialog>
 
     <!-- MODAL SPESA -->
+    <dialog id="ricette-modal" class="stats-dialog" aria-labelledby="ricette-title">
+        <div class="panel-header">
+            <h2 id="ricette-title">📖 Ricette</h2>
+            <button type="button" class="panel-home" aria-label="Torna alla homepage" onclick="this.closest('dialog').close()">X</button>
+        </div>
+        <div id="ricette-catalogo">
+            <div class="ricette-azioni"><button onclick="modificaRicetta()">＋ Nuova ricetta</button></div>
+            <p id="ricette-esito" role="status"></p>
+            <div id="ricette-lista"></div>
+        </div>
+        <form id="ricetta-form" hidden>
+            <label>Titolo<input name="titolo" class="free-text-input" required maxlength="150" placeholder="Es. Risotto ai funghi"></label>
+            <label>Ingredienti (uno per riga)<textarea name="ingredienti" class="free-text-input" rows="6" required placeholder="320 g di riso&#10;250 g di funghi"></textarea></label>
+            <label>Preparazione e note<textarea name="testo" class="free-text-input" rows="8"></textarea></label>
+            <span role="alert"></span>
+            <div class="ricette-azioni"><button>Salva ricetta</button><button type="button" onclick="mostraCatalogo()">Annulla</button></div>
+        </form>
+        <template id="ricetta-scheda">
+            <article class="spesa-card">
+                <h3 class="spesa-label"></h3>
+                <ul></ul>
+                <p></p>
+                <div class="ricette-azioni">
+                    <button>Aggiungi ingredienti alla Spesa</button>
+                    <button>Modifica</button>
+                    <button>Elimina</button>
+                </div>
+            </article>
+        </template>
+    </dialog>
+
     <dialog id="spesa-modal" style="padding: 28px; border-radius: 20px; border: none; box-shadow: 0 10px 40px rgba(0,0,0,0.3); width: 95%; max-width: 820px; margin: auto; background-color: var(--color-bg); color: var(--color-text);">
         <div class="panel-header">
             <h2 style="margin-bottom: 24px; text-align: center; font-size: 1.4rem;">🛒 Spesa</h2>
@@ -2057,6 +2103,8 @@
 
         // ---- Aggiorna UI dai dati Firestore ----
         function updateUI(data) {
+            ricette = data?.ricette || {};
+            if (document.getElementById('ricette-modal').open) renderRicette();
             pianteModifiche = data?.piante || {};
             if (document.getElementById('piante-modal').open) renderPiante();
             statsState = data?.consumi_stats || null;
@@ -2069,7 +2117,7 @@
             }
             noteKeys.forEach(k => {
                 const el = document.getElementById(k);
-                if (el && document.activeElement !== el) {
+                if (el && document.activeElement !== el && !noteTimeouts[k]) {
                     el.value = (data && data[k] !== undefined) ? data[k] : '';
                 }
             });
@@ -2093,6 +2141,7 @@
         function salvaNote(key, val) {
             clearTimeout(noteTimeouts[key]);
             noteTimeouts[key] = setTimeout(() => {
+                delete noteTimeouts[key];
                 docRef.set({ [key]: val }, { merge: true })
                     .then(() => setSyncStatus('✅ Salvato', 2000))
                     .catch(() => setSyncStatus('❌ Errore salvataggio'));
@@ -2211,6 +2260,122 @@
 
         function apriBevande() {
             apriPannello('bevande-modal');
+        }
+
+        let ricette = {};
+        const ricettaForm = document.getElementById('ricetta-form');
+        const catalogo = document.getElementById('ricette-catalogo');
+        const esitoRicette = document.getElementById('ricette-esito');
+
+        function apriRicette() {
+            renderRicette();
+            apriPannello('ricette-modal');
+        }
+
+        function mostraCatalogo() {
+            ricettaForm.hidden = true;
+            catalogo.hidden = false;
+            esitoRicette.textContent = '';
+            renderRicette();
+        }
+
+        function modificaRicetta(id) {
+            const r = ricette[id];
+            ricettaForm.dataset.id = id || crypto.randomUUID();
+            ricettaForm.elements.titolo.value = r?.titolo || '';
+            ricettaForm.elements.ingredienti.value = r?.ingredienti.join('\n') || '';
+            ricettaForm.elements.testo.value = r?.testo || '';
+            ricettaForm.querySelector('span').textContent = '';
+            catalogo.hidden = true;
+            ricettaForm.hidden = false;
+            ricettaForm.elements.titolo.focus();
+        }
+
+        ricettaForm.onsubmit = async event => {
+            event.preventDefault();
+            const { titolo, ingredienti, testo } = ricettaForm.elements;
+            const r = {
+                titolo: titolo.value.trim(),
+                ingredienti: ingredienti.value.split('\n').map(line => line.trim()).filter(Boolean),
+                testo: testo.value.trim()
+            };
+            const errore = ricettaForm.querySelector('span');
+            if (!r.titolo || !r.ingredienti.length) {
+                errore.textContent = 'Inserisci il titolo e almeno un ingrediente.';
+                return;
+            }
+            const controls = Array.from(ricettaForm.elements);
+            controls.forEach(el => el.disabled = true);
+            try {
+                await docRef.set({ ricette: { [ricettaForm.dataset.id]: r } }, { merge: true });
+                mostraCatalogo();
+                esitoRicette.textContent = 'Ricetta salvata.';
+            } catch {
+                errore.textContent = 'Salvataggio non riuscito. Riprova.';
+            } finally {
+                controls.forEach(el => el.disabled = false);
+            }
+        };
+
+        function renderRicette() {
+            const lista = document.getElementById('ricette-lista');
+            const entries = Object.entries(ricette).sort((a,b) => a[1].titolo.localeCompare(b[1].titolo, 'it'));
+            lista.textContent = entries.length ? '' : 'Nessuna ricetta salvata.';
+            for (const [id, r] of entries) {
+                const card = document.getElementById('ricetta-scheda').content.firstElementChild.cloneNode(true);
+                card.querySelector('h3').textContent = r.titolo;
+                for (const ingrediente of r.ingredienti) {
+                    const li = document.createElement('li');
+                    li.textContent = ingrediente;
+                    card.querySelector('ul').append(li);
+                }
+                card.querySelector('p').textContent = r.testo;
+                const [aggiungi, modifica, elimina] = card.querySelectorAll('button');
+                aggiungi.onclick = () => aggiungiAllaSpesa(r.ingredienti);
+                modifica.onclick = () => modificaRicetta(id);
+                elimina.onclick = async () => {
+                    if (!confirm('Eliminare la ricetta “' + r.titolo + '”?')) return;
+                    try {
+                        await docRef.update({ ['ricette.' + id]: firebase.firestore.FieldValue.delete() });
+                        esitoRicette.textContent = 'Ricetta eliminata.';
+                    } catch {
+                        esitoRicette.textContent = 'Eliminazione non riuscita. Riprova.';
+                    }
+                };
+                lista.append(card);
+            }
+        }
+
+        let aggiuntaInCorso = false;
+        async function aggiungiAllaSpesa(ingredienti) {
+            if (aggiuntaInCorso) return;
+            aggiuntaInCorso = true;
+            esitoRicette.textContent = 'Aggiornamento della Spesa…';
+            try {
+                const campo = document.getElementById('spesa_generale');
+                if (noteTimeouts.spesa_generale) {
+                    clearTimeout(noteTimeouts.spesa_generale);
+                    delete noteTimeouts.spesa_generale;
+                    await docRef.set({ spesa_generale: campo.value }, { merge: true });
+                }
+                await db.waitForPendingWrites();
+                await db.runTransaction(async tx => {
+                    const snapshot = await tx.get(docRef);
+                    const prima = snapshot.data()?.spesa_generale || '';
+                    const separatore = prima && !prima.endsWith('\n') ? '\n' : '';
+                    tx.set(docRef, { spesa_generale: prima + separatore + ingredienti.join('\n') }, { merge: true });
+                });
+                esitoRicette.textContent = 'Ingredienti aggiunti a Spesa → Generale.';
+                if (document.getElementById('ricette-modal').open && !catalogo.hidden) {
+                    apriSpesa();
+                    campo.scrollTop = campo.scrollHeight;
+                    campo.scrollIntoView({ block: 'nearest' });
+                }
+            } catch {
+                esitoRicette.textContent = 'Spesa non aggiornata. Verifica la connessione e riprova.';
+            } finally {
+                aggiuntaInCorso = false;
+            }
         }
 
         function apriSpesa() {
