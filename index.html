@@ -148,6 +148,14 @@
         .stats-table th:first-child, .stats-table td:first-child { text-align: left; min-width: 180px; }
         .stats-table th { background: var(--color-beige); }
         .stats-table caption { text-align: left; font-size: 1.1rem; font-weight: 700; padding: 12px 0; }
+        #stats-modal details { margin-bottom: 12px; min-width: 0; }
+        #stats-modal summary {
+            cursor: pointer; padding: 14px; border-radius: 12px; font-weight: 700;
+            background: var(--color-beige); border: 1px solid #686e5055;
+        }
+        #stats-modal details[open] summary { background: var(--color-green); margin-bottom: 12px; }
+        #finanze-stats .stats-table :is(td, th) { white-space: nowrap; min-width: auto; }
+        #finanze-stats td:last-child { font-weight: 700; }
         .stats-buy { font-weight: 700; color: #664419; }
 
         /* ---- Modal ---- */
@@ -726,11 +734,6 @@
         </div>
         <p>Modifica l’ultima innaffiatura o la frequenza: la prossima data si aggiorna automaticamente.</p>
         <p id="piante-riepilogo" role="status"></p>
-        <details id="piante-stats">
-            <summary>📊 Statistiche di bagnatura</summary>
-            <p>Le bagnature vengono contate una volta al giorno per pianta. Lo storico include l’ultima data disponibile e le registrazioni successive.</p>
-            <div id="piante-stats-content"></div>
-        </details>
         <div id="piante-content"></div>
     </dialog>
 
@@ -739,11 +742,22 @@
             <h2 id="stats-title">📊 Stats</h2>
             <button type="button" class="panel-home" aria-label="Torna alla homepage" title="Torna alla homepage" onclick="this.closest('dialog').close()">X</button>
         </div>
-        <p>Consumi di Bagno e Varie per pianificare gli acquisti.</p>
-        <p id="stats-period" role="status">In attesa dei dati…</p>
-        <p>Le medie includono tutti i giorni dal primo monitoraggio, anche quelli senza consumi. Ogni −1 conta come un’unità consumata; le aggiunte riforniscono le scorte. Le unità corrispondono a quelle dei contatori.</p>
-        <div id="stats-content"></div>
-        <p>Le stime diventano disponibili dopo almeno 24 ore. “Da acquistare” indica le unità mancanti per coprire i prossimi 30 giorni alla media attuale, arrotondate per eccesso. L’autonomia presuppone consumi costanti.</p>
+        <details id="finanze-stats">
+            <summary>💶 Finanze</summary>
+            <div id="finanze-stats-content"></div>
+        </details>
+        <details id="piante-stats">
+            <summary>🪴 Bagnature delle piante</summary>
+            <p>Le bagnature vengono contate una volta al giorno per pianta. Lo storico include l’ultima data disponibile e le registrazioni successive.</p>
+            <div id="piante-stats-content"></div>
+        </details>
+        <details open>
+            <summary>📦 Consumi di Bagno e Varie</summary>
+            <p id="stats-period" role="status">In attesa dei dati…</p>
+            <p>Le medie includono tutti i giorni dal primo monitoraggio, anche quelli senza consumi. Ogni −1 conta come un’unità consumata; le aggiunte riforniscono le scorte. Le unità corrispondono a quelle dei contatori.</p>
+            <div id="stats-content"></div>
+            <p>Le stime diventano disponibili dopo almeno 24 ore. “Da acquistare” indica le unità mancanti per coprire i prossimi 30 giorni alla media attuale, arrotondate per eccesso. L’autonomia presuppone consumi costanti.</p>
+        </details>
     </dialog>
 
     <!-- MODAL VARIE -->
@@ -1517,7 +1531,6 @@
             wrap.append(table); content.replaceChildren(wrap);
         }
         function renderPiante() {
-            renderStatsPiante();
             const content = document.getElementById('piante-content');
             content.replaceChildren();
             const oggi = oggiPiante();
@@ -1614,7 +1627,46 @@
                 buy: daily > 0 ? Math.max(0, Math.ceil(daily * 30 - stock)) : null };
         }
 
+        function renderStatsFinanze() {
+            const content = document.getElementById('finanze-stats-content');
+            if (!finanzeMigrate || !widgetCaricati || migrazioneFinanzeInCorso) {
+                content.textContent = 'In attesa della sincronizzazione delle finanze…';
+                return;
+            }
+            const movimenti = tuttiMovimentiFinanze().filter(m => m.tipo !== 'fuori');
+            if (!movimenti.length) {
+                content.textContent = 'Nessun movimento incluso nel saldo.';
+                return;
+            }
+            const mesi = raggruppaMovimentiPerMese(movimenti);
+            const entrate = mesi.reduce((somma, m) => somma + m.accrediti, 0);
+            const uscite = mesi.reduce((somma, m) => somma + m.addebiti, 0);
+            const euro = centesimi => (centesimi / 100).toLocaleString('it-IT', {
+                style: 'currency', currency: 'EUR', useGrouping: true
+            });
+            const netto = valore => (valore > 0 ? '+' : '') + euro(valore);
+            content.innerHTML = `
+                <div class="finanze-mese-totali">
+                    <div>Entrate totali<strong>${euro(entrate)}</strong></div>
+                    <div>Uscite totali<strong>${euro(uscite)}</strong></div>
+                    <div>Saldo<strong>${netto(saldoInCentesimi(movimenti))}</strong></div>
+                </div>
+                <p>Il riepilogo comprende solo i movimenti che incidono sul saldo.</p>
+                <div class="stats-table-wrap">
+                    <table class="stats-table">
+                        <caption>Andamento mensile</caption>
+                        <thead><tr><th scope="col">Mese</th><th scope="col">Movimenti</th>
+                            <th scope="col">Entrate</th><th scope="col">Uscite</th><th scope="col">Netto</th></tr></thead>
+                        <tbody>${mesi.map(m => `<tr><td>${m.titolo}</td><td>${m.movimenti.length}</td>
+                            <td>${euro(m.accrediti)}</td><td>${euro(m.addebiti)}</td>
+                            <td>${netto(m.accrediti - m.addebiti)}</td></tr>`).join('')}</tbody>
+                    </table>
+                </div>`;
+        }
+
         function renderStats() {
+            renderStatsPiante();
+            renderStatsFinanze();
             const start = statsState?.startedAt?.toMillis?.();
             const days = start ? Math.max(0, (Date.now() - start) / 86400000) : 0;
             const format = value => value.toLocaleString('it-IT', { maximumFractionDigits: 1 });
@@ -1747,6 +1799,7 @@
             } finally {
                 migrazioneFinanzeInCorso = false;
                 renderFinanzeUI(finanzeMovimenti);
+                if (document.getElementById('stats-modal').open) renderStatsFinanze();
             }
         }
 
@@ -1816,8 +1869,10 @@
                 widgetMovimenti = snapshot.docs.map(movimentoWidget).filter(Boolean);
                 widgetCaricati = !snapshot.metadata.fromCache;
                 renderFinanzeUI(finanzeMovimenti);
+                if (document.getElementById('stats-modal').open) renderStatsFinanze();
             }, error => {
                 widgetCaricati = false;
+                if (document.getElementById('stats-modal').open) renderStatsFinanze();
                 renderVerificaSaldo();
                 document.getElementById('widget-status').textContent = 'Invio dal widget non disponibile: controlla connessione e configurazione Firebase.';
                 console.error(error);
