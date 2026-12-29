@@ -606,6 +606,21 @@
             background: var(--color-surface);
             line-height: 1.6;
         }
+        .spesa-editor { position: relative; display: flex; flex: 1; background: var(--color-surface); border-radius: 12px; }
+        .spesa-editor .free-text-input {
+            font: 16px/1.6 Arial, sans-serif;
+            white-space: pre-wrap;
+            overflow-wrap: break-word;
+            background: transparent;
+        }
+        #spesa-formattata {
+            position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+            border-color: transparent; resize: none; min-height: 0;
+        }
+        #spesa-formattata em { font-family: inherit; }
+        #spesa_generale { position: relative; caret-color: var(--color-text); }
+        #spesa_generale.con-corsivo { color: transparent; }
+        #spesa_generale.con-corsivo::selection { color: transparent; background: #4285f455; }
         @media (max-width: 1000px) {
             .spesa-grid { grid-template-columns: 1fr; gap: 16px; }
             .spesa-card { padding: 16px; }
@@ -1020,7 +1035,7 @@
                 <button type="button" id="btn-tipo-accredito" class="finanze-tipo-btn" onclick="setFinanzeTipo('accredito')">🟢 Accredito (+)</button>
             </div>
             <label id="fuori-conto-label" style="font-size: .9rem; cursor: pointer;">
-                <input type="checkbox" id="fuori-conto"> Fuori conto · escludi dal saldo
+                <input type="checkbox" id="fuori-conto"> Escludi dal saldo
             </label>
             <div class="finanze-row-inputs">
                 <input type="text" id="finanze-desc" placeholder="Descrizione (es. Spesa Conad, Stipendio...)" class="finanze-input-field" style="flex: 2; min-width: 160px;">
@@ -1117,7 +1132,10 @@
             <!-- GENERALE -->
             <div class="spesa-card">
                 <label for="spesa_generale" class="spesa-label">Generale</label>
-                <textarea id="spesa_generale" class="free-text-input" placeholder="Aggiungi articoli per la spesa generale..." oninput="salvaNote('spesa_generale', this.value)"></textarea>
+                <div class="spesa-editor">
+                    <div id="spesa-formattata" class="free-text-input" aria-hidden="true"></div>
+                    <textarea id="spesa_generale" class="free-text-input" placeholder="Aggiungi articoli per la spesa generale..."></textarea>
+                </div>
             </div>
 
             <!-- ESSELUNGA -->
@@ -2159,6 +2177,7 @@
                 const el = document.getElementById(k);
                 if (el && document.activeElement !== el && !noteTimeouts[k]) {
                     el.value = (data && data[k] !== undefined) ? data[k] : '';
+                    if (k === 'spesa_generale') mostraSpesa(data?.spesa_corsivo);
                 }
             });
             finanzeMigrate = data?.finanze_migrate === true;
@@ -2176,13 +2195,90 @@
             }
         }
 
+        // Mantiene il testo semplice per copia, modifica e sincronizzazione.
+        // Ogni intervallo identifica un ingrediente anche in presenza di voci uguali.
+        const campoSpesa = document.getElementById('spesa_generale');
+        const vistaSpesa = document.getElementById('spesa-formattata');
+        let testoSpesa = '';
+        let corsiviSpesa = [];
+
+        function intervalliValidi(testo, intervalli) {
+            if (!Array.isArray(intervalli)) return [];
+            let fine = 0;
+            return intervalli.filter(voce => {
+                if (!Number.isInteger(voce?.inizio) || voce.inizio < fine || !voce.testo ||
+                    !testo.startsWith(voce.testo, voce.inizio)) return false;
+                fine = voce.inizio + voce.testo.length;
+                return true;
+            });
+        }
+
+        function allineaSpesa() {
+            vistaSpesa.style.right = (campoSpesa.offsetWidth - campoSpesa.clientWidth - 2) + 'px';
+            vistaSpesa.scrollTop = campoSpesa.scrollTop;
+        }
+        campoSpesa.addEventListener('scroll', allineaSpesa);
+        new ResizeObserver(allineaSpesa).observe(campoSpesa);
+
+        function mostraSpesa(intervalli) {
+            testoSpesa = campoSpesa.value;
+            corsiviSpesa = intervalliValidi(testoSpesa, intervalli);
+            vistaSpesa.replaceChildren();
+            campoSpesa.classList.toggle('con-corsivo', corsiviSpesa.length > 0);
+            if (!corsiviSpesa.length) return;
+            let pos = 0;
+            for (const { inizio, testo } of corsiviSpesa) {
+                const em = document.createElement('em');
+                em.textContent = testo;
+                vistaSpesa.append(testoSpesa.slice(pos, inizio), em);
+                pos = inizio + testo.length;
+            }
+            vistaSpesa.append(testoSpesa.slice(pos), '\u200b');
+            allineaSpesa();
+        }
+
+        function aggiornaCorsivi(prima, dopo, cursore, intervalli) {
+            const delta = dopo.length - prima.length;
+            let inizio = 0;
+            while (inizio < cursore && inizio < prima.length && prima[inizio] === dopo[inizio]) inizio++;
+            let fine = prima.length;
+            while (fine > inizio && fine + delta > cursore && prima[fine - 1] === dopo[fine + delta - 1]) fine--;
+            const nuovi = [];
+            for (const voce of intervalli) {
+                const a = voce.inizio, b = a + voce.testo.length;
+                if (b <= inizio) nuovi.push(voce);
+                else if (a >= fine) nuovi.push({ ...voce, inizio: a + delta });
+                else {
+                    if (a < inizio) nuovi.push({ inizio: a, testo: prima.slice(a, inizio) });
+                    if (b > fine) nuovi.push({ inizio: fine + delta, testo: prima.slice(fine, b) });
+                }
+            }
+            return nuovi;
+        }
+
+        campoSpesa.addEventListener('input', () => {
+            mostraSpesa(aggiornaCorsivi(testoSpesa, campoSpesa.value, campoSpesa.selectionEnd, corsiviSpesa));
+            salvaNote('spesa_generale', campoSpesa.value);
+        });
+
+        function datiSpesa(testo, intervalli, ingredienti = []) {
+            const corsivi = intervalliValidi(testo, intervalli);
+            for (const ingrediente of ingredienti) {
+                if (testo && !testo.endsWith('\n')) testo += '\n';
+                corsivi.push({ inizio: testo.length, testo: ingrediente });
+                testo += ingrediente;
+            }
+            return { spesa_generale: testo, spesa_corsivo: corsivi };
+        }
+
         // ---- Salvataggio note debounced ----
         const noteTimeouts = {};
         function salvaNote(key, val) {
+            const dati = key === 'spesa_generale' ? datiSpesa(val, corsiviSpesa) : { [key]: val };
             clearTimeout(noteTimeouts[key]);
             noteTimeouts[key] = setTimeout(() => {
                 delete noteTimeouts[key];
-                docRef.set({ [key]: val }, { merge: true })
+                docRef.set(dati, { merge: true })
                     .then(() => setSyncStatus('✅ Salvato', 2000))
                     .catch(() => setSyncStatus('❌ Errore salvataggio'));
             }, 600);
@@ -2414,14 +2510,13 @@
                 if (noteTimeouts.spesa_generale) {
                     clearTimeout(noteTimeouts.spesa_generale);
                     delete noteTimeouts.spesa_generale;
-                    await docRef.set({ spesa_generale: campo.value }, { merge: true });
+                    await docRef.set(datiSpesa(campo.value, corsiviSpesa), { merge: true });
                 }
                 await db.waitForPendingWrites();
                 await db.runTransaction(async tx => {
                     const snapshot = await tx.get(docRef);
-                    const prima = snapshot.data()?.spesa_generale || '';
-                    const separatore = prima && !prima.endsWith('\n') ? '\n' : '';
-                    tx.set(docRef, { spesa_generale: prima + separatore + ingredienti.join('\n') }, { merge: true });
+                    const dati = snapshot.data() || {};
+                    tx.set(docRef, datiSpesa(dati.spesa_generale || '', dati.spesa_corsivo, ingredienti), { merge: true });
                 });
                 esitoRicette.textContent = 'Ingredienti aggiunti a Spesa → Generale.';
                 if (document.getElementById('ricette-modal').open && !catalogo.hidden) {
