@@ -683,19 +683,21 @@
         .ricette-azioni button:hover { filter: brightness(.95); }
         #ricette-cerca { min-height: 46px; font-size: 1rem; }
         #ricette-lista { display: grid; gap: 10px; }
-        #ricette-lista details { display: block; padding: 0; overflow-wrap: anywhere; line-height: 1.55; }
-        #ricette-lista summary {
+        #ricette-catalogo details { display: block; padding: 0; overflow-wrap: anywhere; line-height: 1.55; }
+        #ricette-catalogo summary {
             display: flex; align-items: center; justify-content: space-between;
             gap: 14px; padding: 14px 18px; cursor: pointer; font-weight: 700;
             list-style: none; border-radius: 16px;
         }
-        #ricette-lista summary::-webkit-details-marker { display: none; }
-        #ricette-lista summary::after {
+        #ricette-catalogo summary::-webkit-details-marker { display: none; }
+        #ricette-catalogo summary::after {
             content: ""; flex: none; width: 8px; height: 8px;
             border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
         }
-        #ricette-lista details[open] summary::after { transform: rotate(225deg); }
-        #ricette-lista summary:hover { background: #686e5014; }
+        #ricette-catalogo details[open] summary::after { transform: rotate(225deg); }
+        #ricette-catalogo summary:hover { background: #686e5014; }
+        #ricette-idee { margin-bottom: 10px; }
+        #note_idee_ricette { display: block; width: calc(100% - 32px); margin: 0 16px 16px; }
         #ricette-lista .ricetta-corpo { margin: 0 18px 18px; border-top: 2px solid var(--color-green); }
         #ricette-lista h3 { margin: 14px 0 6px; font-size: 1rem; }
         #ricette-lista ul { padding-left: 22px; }
@@ -1151,6 +1153,11 @@
                    aria-controls="ricette-lista">
             <div class="ricette-azioni"><button onclick="modificaRicetta()">＋ Nuova ricetta</button></div>
             <p id="ricette-esito" role="status"></p>
+            <details id="ricette-idee" class="spesa-card">
+                <summary>💡 Idee</summary>
+                <textarea id="note_idee_ricette" class="free-text-input" aria-label="Idee per ricette future"
+                          placeholder="Annota qui le ricette da provare…" oninput="salvaNote(this.id, this.value)"></textarea>
+            </details>
             <div id="ricette-lista"></div>
         </div>
         <form id="ricetta-form" hidden>
@@ -1851,6 +1858,7 @@
         };
 
         const noteKeys = [
+            'note_idee_ricette',
             'note_varie', 'note_bagno', 'note_freezer', 'note_freezer_verdure', 'note_freezer_pasta', 'note_freezer_sughi', 'note_bevande', 'note_bevande_birre', 'note_bevande_coche', 'note_bevande_succhi', 'note_dispensa', 'note_finanze',
             'spesa_generale', 'spesa_esselunga', 'spesa_lidl', 'spesa_ipercoop'
         ];
