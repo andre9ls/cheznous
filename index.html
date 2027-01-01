@@ -313,10 +313,55 @@
             margin-bottom: 16px;
         }
 
-        .finanze-row-inputs {
+        .finanze-form { container-type: inline-size; }
+        .movimento-tipo, .finanze-row-inputs {
             display: flex;
-            gap: 8px;
-            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+        }
+        .finanze-form :is(button, select, .finanze-input-field) {
+            min-width: 0;
+            height: 42px;
+            padding: 0 10px;
+            font-size: 15px;
+            border-radius: 10px;
+        }
+        .finanze-form :focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
+        #voce-personale { flex: 1.15; }
+        #btn-tipo-accredito { flex: 1.25; }
+        #fuori-conto-label {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            min-height: 42px;
+            font-size: 15px;
+            cursor: pointer;
+        }
+        #fuori-conto { width: 17px; height: 17px; accent-color: var(--color-text); }
+        #fuori-conto-label:has(:disabled) { opacity: .55; cursor: default; }
+        #finanze-desc { flex: 1.6; }
+        #finanze-importo { flex: 1; appearance: textfield; }
+        #finanze-importo::-webkit-inner-spin-button { appearance: none; }
+        .finanze-form .modal-btn { flex: .9; width: auto; }
+        @media (max-width: 500px) {
+            #finanze-modal { padding: 14px !important; }
+            .finanze-form { padding: 10px; }
+        }
+        @container (max-width: 415px) {
+            .movimento-tipo, .finanze-row-inputs { gap: 5px; }
+            .finanze-form :is(button,select,.finanze-input-field), #fuori-conto-label {
+                font-size: 13px;
+                padding: 0 4px;
+            }
+            #fuori-conto-label { gap: 3px; padding: 0; }
+            #voce-personale { flex: 1.5; }
+            #btn-tipo-accredito { flex: 1.45; }
+            #finanze-desc { flex: 1.25; }
+        }
+        @container (max-width: 309px) {
+            .movimento-tipo, .finanze-row-inputs { flex-wrap: wrap; }
+            #voce-personale, .finanze-form .modal-btn { flex: 1 0 100%; }
         }
 
         .finanze-tipo-toggle {
@@ -519,7 +564,7 @@
             padding-bottom: 8px;
             background: var(--color-bg);
         }
-        #finanze-modal [aria-pressed="true"] { background:var(--color-green); color:white; }
+        #finanze-modal .finanze-tipo-toggle [aria-pressed="true"] { background:var(--color-green); color:white; }
         #finanze-modal [hidden] { display:none !important; }
         #avviso-personale:empty { display: none; }
         #finanze-modal > .panel-header { position: static; }
@@ -1094,23 +1139,19 @@
             </details>
         </section>
 
-        <!-- Form Inserimento Spesa / Accredito -->
-
-        <div class="finanze-form">
-            <label id="voce-label" hidden>Voce del saldo
-                <select class="finanze-input-field" id="voce-personale" style="width:100%;margin:6px 0"></select>
-            </label>
-            <div class="finanze-tipo-toggle">
-                <button type="button" id="btn-tipo-spesa" class="finanze-tipo-btn active spesa" onclick="setFinanzeTipo('spesa')">🔴 Spesa (-)</button>
-                <button type="button" id="btn-tipo-accredito" class="finanze-tipo-btn" onclick="setFinanzeTipo('accredito')">🟢 Accredito (+)</button>
+        <div class="finanze-form" role="group" aria-label="Nuovo movimento">
+            <div class="movimento-tipo">
+                <select class="finanze-input-field" id="voce-personale" aria-label="Conto" hidden></select>
+                <button type="button" id="btn-tipo-spesa" class="finanze-tipo-btn active spesa" aria-pressed="true" onclick="setFinanzeTipo('spesa')">Spesa</button>
+                <button type="button" id="btn-tipo-accredito" class="finanze-tipo-btn" aria-pressed="false" onclick="setFinanzeTipo('accredito')">Guadagno</button>
+                <label id="fuori-conto-label" title="Escludi la spesa dal saldo">
+                    <input type="checkbox" id="fuori-conto" aria-label="Escludi dal saldo"> Escludi
+                </label>
             </div>
-            <label id="fuori-conto-label" style="font-size: .9rem; cursor: pointer;">
-                <input type="checkbox" id="fuori-conto"> Escludi dal saldo
-            </label>
             <div class="finanze-row-inputs">
-                <input type="text" id="finanze-desc" placeholder="Descrizione (es. Spesa Conad, Stipendio...)" class="finanze-input-field" style="flex: 2; min-width: 160px;">
-                <input type="number" id="finanze-importo" step="0.01" min="0.01" placeholder="Importo (€)" class="finanze-input-field" style="flex: 1; min-width: 100px;">
-                <button type="button" onclick="aggiungiTransazione()" class="modal-btn" style="width: auto; padding: 0 18px; height: 42px; border-radius: 10px;">Aggiungi</button>
+                <input type="text" id="finanze-desc" placeholder="Descrizione" aria-label="Descrizione" class="finanze-input-field">
+                <input type="number" id="finanze-importo" inputmode="decimal" step="0.01" min="0.01" placeholder="Importo (€)" aria-label="Importo in euro" class="finanze-input-field">
+                <button type="button" onclick="aggiungiTransazione()" class="modal-btn">Aggiungi</button>
             </div>
         </div>
 
@@ -2132,13 +2173,13 @@
             campo('finanze-desc').value = campo('finanze-importo').value = '';
             setFinanzeTipo('spesa');
             campo('nome-conto').textContent = personale ? 'Saldo Personale' : 'Saldo Cointestato';
-            campo('voce-label').hidden = campo('saldi-voci').hidden = !personale;
+            campo('voce-personale').hidden = campo('saldi-voci').hidden = !personale;
             campo('rettifica-famiglia').hidden = personale;
             campo('voce-personale').innerHTML = opzioniVoci('Conto');
             campo('avviso-personale').hidden = !personale;
             campo('widget-title').closest('section').hidden = personale;
             campo('note_finanze').parentElement.hidden = personale;
-            document.querySelectorAll('#finanze-modal [aria-pressed]').forEach((btn, i) =>
+            document.querySelectorAll('#finanze-modal .finanze-tipo-toggle [aria-pressed]').forEach((btn, i) =>
                 btn.setAttribute('aria-pressed', String(i === Number(personale))));
             annullaEditFinanza();
         }
@@ -2432,10 +2473,12 @@
 
         function setFinanzeTipo(tipo) {
             currentFinanzeTipo = tipo;
-            document.getElementById('fuori-conto-label').hidden = tipo !== 'spesa';
+            document.getElementById('fuori-conto').disabled = tipo !== 'spesa';
             document.getElementById('fuori-conto').checked = false;
             const btnSpesa = document.getElementById('btn-tipo-spesa');
             const btnAccredito = document.getElementById('btn-tipo-accredito');
+            btnSpesa.ariaPressed = String(tipo === 'spesa');
+            btnAccredito.ariaPressed = String(tipo === 'accredito');
             if (tipo === 'spesa') {
                 btnSpesa.className = 'finanze-tipo-btn active spesa';
                 btnAccredito.className = 'finanze-tipo-btn';
