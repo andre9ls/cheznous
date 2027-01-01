@@ -1,0 +1,144 @@
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -12,8 +12,8 @@
+         applicationId = "it.andreanovelli.moneymanager"
+         minSdk = 31
+         targetSdk = 36
+-        versionCode = 26
+-        versionName = "0.9.6"
++        versionCode = 27
++        versionName = "0.9.7"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+     }
+     buildFeatures { compose = true }
+--- a/app/src/main/java/it/andreanovelli/moneymanager/MainActivity.kt
++++ b/app/src/main/java/it/andreanovelli/moneymanager/MainActivity.kt
+@@ -182,18 +182,18 @@
+                 BackupStatus(cloud, pending)
+                 if (chezEnabled) {
+                     val enabled = remember(chezVersion) { chezPrefs.getBoolean("personalAndrea", false) }
+-                    Text("Invia lo storico e il saldo personale a Andrea Novelli su ChezNous. Disattivando, la copia già inviata resta online.")
++                    Text("Sincronizza Novelli con ChezNous. Andrea Novelli può aggiungere, modificare ed eliminare movimenti dal sito. Disattivando, la copia già inviata resta online.")
+                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                         Switch(checked = enabled, onCheckedChange = {
+                             chezPrefs.edit().putBoolean("personalAndrea", it).apply()
+                             Sync.schedule(context)
+                         })
+-                        Text("  Conto personale → ChezNous")
++                        Text("  Conto personale ↔ ChezNous")
+                     }
+                     if (enabled) {
+                         SelectionContainer { Text(chezPrefs.getString("uid", "") ?: "") }
+                         val sent = chezPrefs.getLong("personalSent", 0L)
+-                        Text(if (sent == 0L) "In attesa del primo invio" else "Ultimo invio: " +
++                        Text(if (sent == 0L) "In attesa del primo scambio" else "Ultimo scambio: " +
+                             java.text.DateFormat.getDateTimeInstance().format(java.util.Date(sent)))
+                         TextButton(onClick = { Sync.schedule(context) }) { Text("Sincronizza ora") }
+                     }
+--- a/app/src/main/java/it/andreanovelli/moneymanager/ChezNous.kt
++++ b/app/src/main/java/it/andreanovelli/moneymanager/ChezNous.kt
+@@ -21,12 +21,23 @@
+         if (!prefs.getBoolean("enabled", false)) return null
+         val firebase = app(context)
+         if (FirebaseAuth.getInstance(firebase).currentUser == null) return null
+-        return FirebaseFirestore.getInstance(firebase).collection("widgetState").document("finanze")
++        val uid = FirebaseAuth.getInstance(firebase).currentUser!!.uid
++        val personalListener = FirebaseFirestore.getInstance(firebase).collection("personalNovelli").document(uid)
++            .addSnapshotListener { snap, _ ->
++                if (prefs.getBoolean("personalAndrea", false) && snap != null && !snap.metadata.isFromCache &&
++                    !snap.metadata.hasPendingWrites() && (snap.get("pending") as? List<*>)?.isNotEmpty() == true)
++                    Sync.schedule(context)
++            }
++        val familyListener = FirebaseFirestore.getInstance(firebase).collection("widgetState").document("finanze")
+             .addSnapshotListener { snapshot, error ->
+                 if (error != null) { Sync.schedule(context); return@addSnapshotListener }
+                 if (snapshot != null && !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites() &&
+                     snapshot.getLong("version") != prefs.getLong("receivedVersion", -1)) Sync.schedule(context)
+             }
++        return com.google.firebase.firestore.ListenerRegistration {
++            familyListener.remove()
++            personalListener.remove()
++        }
+     }
+ 
+     internal fun app(context: Context): FirebaseApp = synchronized(this) {
+@@ -166,15 +177,43 @@
+                 if (merged) check(prefs.edit().putLong("receivedVersion", version).commit())
+             }
+             if (prefs.getBoolean("personalAndrea", false)) {
+-                val rows = dao.allForExport().filter { it.account == 1 && !it.deleted }
+-                    .sortedBy { it.id }.map { mapOf("id" to it.id, "date" to it.date,
+-                        "cents" to it.cents, "note" to it.note, "createdAt" to it.createdAt,
+-                        "opening" to it.opening) }
+                 val personal = db.collection("personalNovelli").document(user.uid)
+-                if (personal.get(Source.SERVER).await().get("rows") != rows &&
+-                    prefs.getBoolean("personalAndrea", false)) {
+-                    personal.set(mapOf("rows" to rows, "updatedAt" to
+-                        com.google.firebase.firestore.FieldValue.serverTimestamp())).await()
++                val snapshot = personal.get(Source.SERVER).await()
++                val pending = snapshot.get("pending") as? List<*> ?: emptyList<Any>()
++                val rejected = mutableListOf<Map<*, *>>()
++                val rows = MoneyDatabase.get(context).withTransaction {
++                    check(prefs.getBoolean("personalAndrea", false))
++                    for (entry in pending) {
++                        val change = entry as? Map<*, *> ?: continue
++                        val id = change["id"] as? String ?: continue
++                        val old = dao.get(id)
++                        when (personalAction(old, change)) {
++                            "insert" -> dao.insert(Movement(id = id, account = 1,
++                                cents = change["cents"] as Long, date = change["date"] as String,
++                                note = change["note"] as String, createdAt = change["createdAt"] as Long))
++                            "edit" -> check(dao.edit(id, 1, change["cents"] as Long,
++                                change["date"] as String, change["note"] as String) == 1)
++                            "delete" -> check(dao.markDeleted(id) == 1)
++                            "conflict" -> rejected.add(change)
++                        }
++                    }
++                    dao.allForExport().filter { it.account == 1 && !it.deleted }
++                        .sortedBy { it.id }.map { mapOf("id" to it.id, "date" to it.date,
++                            "cents" to it.cents, "note" to it.note, "createdAt" to it.createdAt,
++                            "revision" to it.revision, "opening" to it.opening) }
++                }
++                if (pending.isNotEmpty() || snapshot.get("rows") != rows || snapshot.getLong("protocol") != 2L) {
++                    db.runTransaction { tx ->
++                        val current = tx.get(personal)
++                        val queued = current.get("pending") as? List<*> ?: emptyList<Any>()
++                        val previous = current.get("conflicts") as? List<*> ?: emptyList<Any>()
++                        check(prefs.getBoolean("personalAndrea", false))
++                        tx.set(personal, mapOf("protocol" to 2L, "rows" to rows,
++                            "pending" to queued.filterNot { it in pending },
++                            "conflicts" to (previous + rejected).distinct(),
++                            "updatedAt" to FieldValue.serverTimestamp()))
++                        null
++                    }.await()
+                 }
+                 prefs.edit().putLong("personalSent", System.currentTimeMillis()).apply()
+             }
+@@ -209,3 +248,27 @@
+         "active" to active, "cents" to if (active) row.cents else 0L,
+         "date" to if (active) row.date else "", "note" to if (active) row.note else "", "createdAt" to row.createdAt)
+ }
++
++// Room revisions are independent from the backup acknowledgement flag.
++// A repeated delivery after a lost acknowledgement must have no further effect.
++internal fun personalAction(old: Movement?, change: Map<*, *>): String {
++    val id = change["id"] as? String ?: return "conflict"
++    val revision = change["base"] as? Long ?: return "conflict"
++    if (old != null && (old.account != 1 || old.opening || old.id != id)) return "conflict"
++    if (change["deleted"] == true) return when {
++        old == null -> "conflict"
++        old.deleted -> "done"
++        old.revision == revision -> "delete"
++        else -> "conflict"
++    }
++    val cents = change["cents"] as? Long ?: return "conflict"
++    val note = change["note"] as? String ?: return "conflict"
++    val date = change["date"] as? String ?: return "conflict"
++    val createdAt = change["createdAt"] as? Long ?: return "conflict"
++    if (note.length > 200 || cents !in -10000000000L..10000000000L ||
++        createdAt !in 0L..253402300799999L || runCatching { java.time.LocalDate.parse(date) }.isFailure) return "conflict"
++    if (old == null) return if (revision == -1L && id.matches(Regex("web_[a-f0-9-]{36}"))) "insert" else "conflict"
++    if (old.deleted) return "conflict"
++    if (old.cents == cents && old.note == note && old.date == date) return "done"
++    return if (revision == old.revision) "edit" else "conflict"
++}
