@@ -1,0 +1,62 @@
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -12,8 +12,8 @@
+         applicationId = "it.andreanovelli.moneymanager"
+         minSdk = 31
+         targetSdk = 36
+-        versionCode = 24
+-        versionName = "0.9.4"
++        versionCode = 25
++        versionName = "0.9.5"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+     }
+     buildFeatures { compose = true }
+--- a/app/src/main/java/it/andreanovelli/moneymanager/ChezNous.kt
++++ b/app/src/main/java/it/andreanovelli/moneymanager/ChezNous.kt
+@@ -165,6 +165,19 @@
+                 // A concurrent server write advances the version, so the next pass fetches again.
+                 if (merged) check(prefs.edit().putLong("receivedVersion", version).commit())
+             }
++            if (prefs.getBoolean("personalAndrea", false)) {
++                val rows = dao.allForExport().filter { it.account == 1 && !it.deleted }
++                    .sortedBy { it.id }.map { mapOf("id" to it.id, "date" to it.date,
++                        "cents" to it.cents, "note" to it.note, "createdAt" to it.createdAt,
++                        "opening" to it.opening) }
++                val personal = db.collection("personalNovelli").document(user.uid)
++                if (personal.get(Source.SERVER).await().get("rows") != rows &&
++                    prefs.getBoolean("personalAndrea", false)) {
++                    personal.set(mapOf("rows" to rows, "updatedAt" to
++                        com.google.firebase.firestore.FieldValue.serverTimestamp())).await()
++                }
++                prefs.edit().putLong("personalSent", System.currentTimeMillis()).apply()
++            }
+             prefs.edit().putString("connectionState", "connected").putLong("lastSuccess", System.currentTimeMillis())
+                 .putString("status", if (conflicts > 0)
+                 "ChezNous aggiornato · $conflicts conflitti da rivedere"
+--- a/app/src/main/java/it/andreanovelli/moneymanager/MainActivity.kt
++++ b/app/src/main/java/it/andreanovelli/moneymanager/MainActivity.kt
+@@ -169,6 +169,24 @@
+             }
+             if (selectedAccount == 1) item {
+                 BackupStatus(cloud, pending)
++                if (chezEnabled) {
++                    val enabled = remember(chezVersion) { chezPrefs.getBoolean("personalAndrea", false) }
++                    Text("Invia lo storico e il saldo personale a Andrea Novelli su ChezNous. Disattivando, la copia già inviata resta online.")
++                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
++                        Switch(checked = enabled, onCheckedChange = {
++                            chezPrefs.edit().putBoolean("personalAndrea", it).apply()
++                            Sync.schedule(context)
++                        })
++                        Text("  Conto personale → ChezNous")
++                    }
++                    if (enabled) {
++                        SelectionContainer { Text(chezPrefs.getString("uid", "") ?: "") }
++                        val sent = chezPrefs.getLong("personalSent", 0L)
++                        Text(if (sent == 0L) "In attesa del primo invio" else "Ultimo invio: " +
++                            java.text.DateFormat.getDateTimeInstance().format(java.util.Date(sent)))
++                        TextButton(onClick = { Sync.schedule(context) }) { Text("Sincronizza ora") }
++                    }
++                }
+             }
+             if (selectedAccount == 2) item {
+                 @Suppress("UNUSED_VARIABLE") val update = chezVersion
