@@ -1,0 +1,492 @@
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -12,8 +12,8 @@
+         applicationId = "it.andreanovelli.moneymanager"
+         minSdk = 31
+         targetSdk = 36
+-        versionCode = 28
+-        versionName = "0.9.8"
++        versionCode = 29
++        versionName = "0.9.9"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+     }
+     buildFeatures { compose = true }
+--- a/app/src/main/java/it/andreanovelli/moneymanager/MainActivity.kt
++++ b/app/src/main/java/it/andreanovelli/moneymanager/MainActivity.kt
+@@ -92,13 +92,18 @@
+     var deleteSaving by remember { mutableStateOf(false) }
+     var nameVersion by remember { mutableIntStateOf(0) }
+     val chezPrefs = remember { ChezNous.preferences(context) }
++    val personalFeedback = remember { ChezNous.feedback(context, true) }
+     var chezVersion by remember { mutableIntStateOf(0) }
+     var chezConnecting by remember { mutableStateOf(false) }
+     var chezError by remember { mutableStateOf<String?>(null) }
+     DisposableEffect(chezPrefs) {
+         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> chezVersion++ }
+         chezPrefs.registerOnSharedPreferenceChangeListener(listener)
+-        onDispose { chezPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
++        personalFeedback.registerOnSharedPreferenceChangeListener(listener)
++        onDispose {
++            chezPrefs.unregisterOnSharedPreferenceChangeListener(listener)
++            personalFeedback.unregisterOnSharedPreferenceChangeListener(listener)
++        }
+     }
+     val lifecycle = LocalLifecycleOwner.current.lifecycle
+     val chezEnabled = remember(chezVersion) { chezPrefs.getBoolean("enabled", false) }
+@@ -179,54 +184,54 @@
+                     Text(wallet, Modifier.weight(1f))
+                     Text(money(balances[wallet].orEmpty().sumOf { it.cents }))
+                 }
+-                BackupStatus(cloud, pending)
+-                if (chezEnabled) {
+-                    val enabled = remember(chezVersion) { chezPrefs.getBoolean("personalAndrea", false) }
+-                    Text("Sincronizza Novelli con ChezNous. Andrea Novelli può aggiungere, modificare ed eliminare movimenti dal sito. Disattivando, la copia già inviata resta online.")
+-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+-                        Switch(checked = enabled, onCheckedChange = {
+-                            chezPrefs.edit().putBoolean("personalAndrea", it).apply()
+-                            Sync.schedule(context)
+-                        })
+-                        Text("  Conto personale ↔ ChezNous")
+-                    }
+-                    if (enabled) {
+-                        SelectionContainer { Text(chezPrefs.getString("uid", "") ?: "") }
+-                        val sent = chezPrefs.getLong("personalSent", 0L)
+-                        Text(if (sent == 0L) "In attesa del primo scambio" else "Ultimo scambio: " +
+-                            java.text.DateFormat.getDateTimeInstance().format(java.util.Date(sent)))
+-                        TextButton(onClick = { Sync.schedule(context) }) { Text("Sincronizza ora") }
+-                    }
+-                }
+-            }
+-            if (selectedAccount == 2) item {
++            }
++            item(key = "sync-$selectedAccount") {
++                val personal = selectedAccount == 1
++                val report = if (personal) personalFeedback else chezPrefs
+                 @Suppress("UNUSED_VARIABLE") val update = chezVersion
+                 var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                 LaunchedEffect(Unit) {
+                     while (true) { kotlinx.coroutines.delay(15_000); now = System.currentTimeMillis() }
+                 }
+-                val connection = chezConnectionFeedback(chezEnabled,
+-                    chezPrefs.getString("connectionState", null), chezPrefs.getLong("lastSuccess", 0L),
+-                    chezPrefs.getLong("checkStarted", 0L), maxOf(now, System.currentTimeMillis()))
++                val active = chezEnabled && (!personal || chezPrefs.getBoolean("personalAndrea", false))
++                val connection = if (personal && !active) ConnectionFeedback("Collegamento non attivo",
++                    if (chezEnabled) "Attiva la sincronizzazione personale nei dettagli." else "Collega prima Novelli-Racca a ChezNous.", true)
++                else chezConnectionFeedback(active,
++                    report.getString("connectionState", null), report.getLong("lastSuccess", 0L),
++                    report.getLong("checkStarted", 0L), maxOf(now, System.currentTimeMillis()))
+                 Card(Modifier.fillMaxWidth()) {
+                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                         Text("Collegamento ChezNous", style = MaterialTheme.typography.titleMedium)
+-                        val failure = chezPrefs.getString("connectionState", null) == "error"
+-                        Text(if (failure) chezPrefs.getString("failureTitle", null) ?: connection.title else connection.title, style = MaterialTheme.typography.titleLarge,
+-                            color = if (connection.problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
++                        val failure = active && report.getString("connectionState", null) == "error"
++                        Text(if (failure) report.getString("failureTitle", null) ?: connection.title else connection.title, style = MaterialTheme.typography.titleLarge,
++                            color = when {
++                                connection.busy -> androidx.compose.ui.graphics.Color(0xFFCE7900)
++                                connection.problem -> MaterialTheme.colorScheme.error
++                                else -> androidx.compose.ui.graphics.Color(0xFF39935A)
++                            })
+                         if (connection.problem || connection.busy) Text(
+-                            if (failure) chezPrefs.getString("failureDetail", null) ?: connection.detail else connection.detail)
+-                        if (connection.busy) Text("Passaggio: " + chezStageLabel(chezPrefs.getString("checkStage", "authorization")!!))
+-                        val lastSuccess = chezPrefs.getLong("lastSuccess", 0L)
++                            if (failure) report.getString("failureDetail", null) ?: connection.detail else connection.detail)
++                        if (connection.busy) Text("Passaggio: " + chezStageLabel(report.getString("checkStage", "authorization")!!))
++                        val lastSuccess = report.getLong("lastSuccess", if (personal) chezPrefs.getLong("personalSent", 0L) else 0L)
+                         if (lastSuccess > 0) Text("Ultimo aggiornamento: " +
+                             java.time.Instant.ofEpochMilli(lastSuccess).atZone(java.time.ZoneId.systemDefault())
+                                 .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm:ss")),
+                             style = MaterialTheme.typography.bodySmall)
+-                        if (chezEnabled) Button(onClick = {
+-                            chezPrefs.edit().putString("connectionState", "queued")
++                        if (connection.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
++                        if (active && !connection.busy && !connection.problem && report.contains("sentCount")) {
++                            val sent = report.getInt("sentCount", 0)
++                            val received = report.getInt("receivedCount", 0)
++                            val review = if (personal) report.getInt("conflictCount", 0) else conflicts.size
++                            Text("Movimenti inviati: $sent · Ricevuti: $received")
++                            if (review > 0) Text("Modifiche da rivedere: $review" + if (personal) " su ChezNous" else "",
++                                color = MaterialTheme.colorScheme.error)
++                            else if (sent == 0 && received == 0) Text("Nessuna nuova modifica")
++                        }
++                        if (active) Button(onClick = {
++                            report.edit().putString("connectionState", "queued")
+                                 .putLong("checkStarted", System.currentTimeMillis()).apply()
+                             scope.launch {
+-                                ChezNous.verifyNow(context)
++                                ChezNous.verifyNow(context, personal)
+                                 MoneyWidget().updateAll(context)
+                             }
+                         }, enabled = !connection.busy) { Text("Verifica e sincronizza ora") }
+@@ -241,33 +246,49 @@
+                     Card(Modifier.fillMaxWidth()) {
+                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                             Text("Dettagli ChezNous", style = MaterialTheme.typography.titleLarge)
+-                            if (chezPrefs.getString("connectionState", null) == "error") Text(
+-                                "Diagnosi: " + chezPrefs.getString("failureCode", "—") + " · " +
+-                                    chezStageLabel(chezPrefs.getString("checkStage", "auth")!!))
+-                            Text("Novelli-Racca si aggiorna in entrambe le direzioni con le Finanze di ChezNous, compreso lo storico del sito. Il vecchio storico locale è conservato separatamente, escluso dai totali condivisi.")
+-                            val enabled = chezPrefs.getBoolean("enabled", false)
+-                            if (enabled) {
+-                                Text("Codice da inserire su ChezNous:")
+-                                SelectionContainer { Text(chezPrefs.getString("uid", "")!!) }
+-                                TextButton(onClick = {
+-                                    chezPrefs.edit().putBoolean("enabled", false).apply()
+-                                }) { Text("Sospendi collegamento") }
++                            if (active && report.getString("connectionState", null) == "error") Text(
++                                "Diagnosi: " + report.getString("failureCode", "—") + " · " +
++                                    chezStageLabel(report.getString("checkStage", "auth")!!))
++                            if (personal) {
++                                Text("Sincronizza Novelli con ChezNous. Andrea Novelli può aggiungere, modificare ed eliminare movimenti dal sito. Disattivando, la copia già inviata resta online.")
++                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
++                                    Switch(checked = active, enabled = chezEnabled && !connection.busy, onCheckedChange = {
++                                        chezPrefs.edit().putBoolean("personalAndrea", it).apply()
++                                        report.edit().remove("connectionState").apply()
++                                        if (it) Sync.schedule(context)
++                                    })
++                                    Text("  Conto personale ↔ ChezNous")
++                                }
++                                if (active) {
++                                    Text("Codice da inserire su ChezNous:")
++                                    SelectionContainer { Text(chezPrefs.getString("uid", "")!!) }
++                                }
+                             } else {
+-                                Button(enabled = !chezConnecting, onClick = {
+-                                    chezConnecting = true
+-                                    chezError = null
+-                                    scope.launch {
+-                                        try { ChezNous.connect(context) }
+-                                        catch (e: Exception) {
+-                                            if (e is CancellationException) throw e
+-                                            chezError = "Collegamento non riuscito. Verifica Internet e che ChezNous sia configurato per il widget."
+-                                        } finally { chezConnecting = false }
+-                                    }
+-                                }) { Text(if (chezConnecting) "Collegamento…" else "Collega a ChezNous") }
++                                Text("Novelli-Racca si aggiorna in entrambe le direzioni con le Finanze di ChezNous, compreso lo storico del sito. Il vecchio storico locale è conservato separatamente, escluso dai totali condivisi.")
++                                val enabled = chezPrefs.getBoolean("enabled", false)
++                                if (enabled) {
++                                    Text("Codice da inserire su ChezNous:")
++                                    SelectionContainer { Text(chezPrefs.getString("uid", "")!!) }
++                                    TextButton(onClick = {
++                                        chezPrefs.edit().putBoolean("enabled", false).apply()
++                                    }) { Text("Sospendi collegamento") }
++                                } else {
++                                    Button(enabled = !chezConnecting, onClick = {
++                                        chezConnecting = true
++                                        chezError = null
++                                        scope.launch {
++                                            try { ChezNous.connect(context) }
++                                            catch (e: Exception) {
++                                                if (e is CancellationException) throw e
++                                                chezError = "Collegamento non riuscito. Verifica Internet e che ChezNous sia configurato per il widget."
++                                            } finally { chezConnecting = false }
++                                        }
++                                    }) { Text(if (chezConnecting) "Collegamento…" else "Collega a ChezNous") }
++                                }
++                                chezError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                             }
+-                            chezError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                             HorizontalDivider()
+-                            BackupStatus(cloud, pending, sharedAccount = true)
++                            BackupStatus(cloud, pending, sharedAccount = !personal)
+                         }
+                     }
+                 }
+--- a/app/src/main/java/it/andreanovelli/moneymanager/ChezNous.kt
++++ b/app/src/main/java/it/andreanovelli/moneymanager/ChezNous.kt
+@@ -67,18 +67,30 @@
+     }
+ 
+     // A manual check must not wait behind WorkManager retries of the separate app backup.
+-    suspend fun verifyNow(context: Context): Boolean = upload(context)
+-
+-    suspend fun upload(context: Context): Boolean = sharedMutex.withLock { uploadLocked(context) }
+-
+-    private suspend fun uploadLocked(context: Context): Boolean {
++    fun feedback(context: Context, personal: Boolean) = if (personal)
++        context.getSharedPreferences("cheznous_personal_feedback", Context.MODE_PRIVATE) else preferences(context)
++
++    suspend fun verifyNow(context: Context, personal: Boolean = false): Boolean =
++        sharedMutex.withLock { uploadLocked(context, personal) }
++
++    suspend fun upload(context: Context): Boolean {
++        val familyOk = verifyNow(context, false)
++        val personalOk = verifyNow(context, true)
++        return familyOk && personalOk
++    }
++
++    private suspend fun uploadLocked(context: Context, personalAccount: Boolean): Boolean {
+         val prefs = preferences(context)
+-        if (!prefs.getBoolean("enabled", false)) return true
+-        prefs.edit().putString("connectionState", "checking").putLong("checkStarted", System.currentTimeMillis()).apply()
++        if (!prefs.getBoolean("enabled", false) || (personalAccount && !prefs.getBoolean("personalAndrea", false))) return true
++        val report = feedback(context, personalAccount)
++        report.edit().putString("connectionState", "checking").putLong("checkStarted", System.currentTimeMillis()).apply()
++        var sentCount = 0
++        var receivedCount = 0
++        var conflicts = 0
+         var stage = "auth"
+         fun progress(value: String) {
+             stage = value
+-            prefs.edit().putString("checkStage", value).apply()
++            report.edit().putString("checkStage", value).apply()
+         }
+         progress("auth")
+         return try { kotlinx.coroutines.withTimeout(45_000) {
+@@ -91,103 +103,116 @@
+             val db = FirebaseFirestore.getInstance(firebase)
+             val device = db.collection("widgetDevices").document(user.uid).get(Source.SERVER).await()
+             if (device.getBoolean("enabled") != true) {
+-                prefs.edit().putString("connectionState", "waiting").putString("status", "In attesa dell’autorizzazione su ChezNous, oppure collegamento revocato.").apply()
++                report.edit().putString("connectionState", "waiting").putString("status", "In attesa dell’autorizzazione su ChezNous, oppure collegamento revocato.").apply()
+                 return@withTimeout true
+             }
+             if (device.getBoolean("bidirectional") != true) {
+-                prefs.edit().putString("connectionState", "upgrade").putString("status", "Riautorizza questo codice su ChezNous per attivare la sincronizzazione bidirezionale.").apply()
++                report.edit().putString("connectionState", "upgrade").putString("status", "Riautorizza questo codice su ChezNous per attivare la sincronizzazione bidirezionale.").apply()
+                 return@withTimeout true
+             }
+-            progress("upload")
+             val dao = MoneyDatabase.get(context).movements()
+-            val baseline = prefs.getStringSet("baseline", emptySet())!!.toSet()
+-            var conflicts = 0
+-            for (row in dao.allForExport()) {
+-                if (row.opening) continue
+-                var link = dao.sharedLink(row.id)
+-                if (link == null && prefs.getBoolean("export_${row.id}", false) &&
+-                    dao.sharedDocument("${user.uid}_${row.id}") == null) {
+-                    val sent = prefs.getLong("sent_${row.id}", -1)
+-                    link = SharedLink("${user.uid}_${row.id}", row.id, sent, sent)
+-                    dao.saveLink(link)
++            if (!personalAccount) {
++                progress("upload")
++                val baseline = prefs.getStringSet("baseline", emptySet())!!.toSet()
++                for (row in dao.allForExport()) {
++                    if (row.opening) continue
++                    var link = dao.sharedLink(row.id)
++                    if (link == null && prefs.getBoolean("export_${row.id}", false) &&
++                        dao.sharedDocument("${user.uid}_${row.id}") == null) {
++                        val sent = prefs.getLong("sent_${row.id}", -1)
++                        link = SharedLink("${user.uid}_${row.id}", row.id, sent, sent)
++                        dao.saveLink(link)
++                    }
++                    if (link == null) {
++                        if (row.id in baseline || row.account != 2 || row.deleted) continue
++                        link = SharedLink("${user.uid}_${java.util.UUID.randomUUID()}", row.id)
++                        dao.saveLink(link)
++                    }
++                    if (link.localRevision == row.revision) continue
++                    val savedLink = link
++                    val target = db.collection("widgetMovements").document(link.documentId)
++                    val state = db.collection("widgetState").document("finanze")
++                    val result = db.runTransaction { transaction ->
++                        val stateSnapshot = transaction.get(state)
++                        val snapshot = transaction.get(target)
++                        val version = stateSnapshot.getLong("version") ?: error("Completa l’abbinamento in ChezNous")
++                        val remote = snapshot.data
++                        val active = row.account == 2 && !row.deleted
++                        val proposed = chezNousPayload(row, remote?.get("uid") as? String ?: user.uid, true)!!
++                            .toMutableMap().apply {
++                                this["sourceId"] = remote?.get("sourceId") ?: savedLink.documentId.substringAfter('_')
++                                this["revision"] = (snapshot.getLong("revision") ?: -1L) + 1
++                                this["createdAt"] = snapshot.getLong("createdAt")?.takeIf { it > 0 }
++                                    ?: row.createdAt.takeIf { it > 0 } ?: legacyInsertionTime(savedLink.documentId)
++                            }
++                        val same = remote != null && listOf("active", "cents", "date", "note").all { remote[it] == proposed[it] }
++                            && (snapshot.getLong("createdAt") ?: 0L) == proposed["createdAt"]
++                        val conflict = remote != null && active && !same &&
++                            (remote["active"] != true || snapshot.getLong("revision") != savedLink.remoteRevision)
++                        if (same || conflict) Triple(remote!!, conflict, false)
++                        else {
++                            transaction.set(target, proposed)
++                            transaction.set(state, mapOf("version" to version + 1,
++                                "updatedAt" to FieldValue.serverTimestamp()))
++                            Triple(proposed, false, true)
++                        }
++                    }.await()
++                    val remote = result.first
++                    if (result.third) sentCount++
++                    if (result.second) conflicts++
++                    val applied = dao.mergeShared(link.documentId, (remote["revision"] as Number).toLong(), remote["active"] == true,
++                        (remote["cents"] as Number).toLong(), remote["date"] as String, remote["note"] as String,
++                        expectedLocalRevision = row.revision, conflict = result.second,
++                        createdAt = (remote["createdAt"] as? Number)?.toLong() ?: 0L)
++                    if (result.second && applied) receivedCount++
+                 }
+-                if (link == null) {
+-                    if (row.id in baseline || row.account != 2 || row.deleted) continue
+-                    link = SharedLink("${user.uid}_${java.util.UUID.randomUUID()}", row.id)
+-                    dao.saveLink(link)
++                progress("state")
++                val state = db.collection("widgetState").document("finanze").get(Source.SERVER).await()
++                val version = state.getLong("version") ?: error("Finanze non inizializzate")
++                if (prefs.getLong("receivedVersion", -1) != version) {
++                    var merged = true
++                    progress("download")
++                    val documents = db.collection("widgetMovements").get(Source.SERVER).await()
++                    progress("local")
++                    MoneyDatabase.get(context).withTransaction {
++                        for (doc in documents) {
++                            val active = doc.getBoolean("active") ?: continue
++                            val date = doc.getString("date") ?: continue
++                            if (active && runCatching { java.time.LocalDate.parse(date) }.isFailure) continue
++                            val revision = doc.getLong("revision") ?: continue
++                            val link = dao.sharedDocument(doc.id)
++                            val applied = dao.mergeShared(doc.id, revision, active,
++                                doc.getLong("cents") ?: continue, date, doc.getString("note") ?: "",
++                                createdAt = doc.getLong("createdAt") ?: 0L)
++                            if (applied && (if (link == null) active else !link.detached && revision > link.remoteRevision)) receivedCount++
++                            merged = applied && merged
++                        }
++                        // Keep pre-link local history accessible, but exclude it from the canonical shared totals.
++                        val archive = dao.allForExport().filter { it.id in baseline && it.account == 2 && dao.sharedLink(it.id) == null }
++                        dao.archiveShared(archive.map { SharedArchive(it.id) })
++                    }
++                    // A concurrent server write advances the version, so the next pass fetches again.
++                    if (merged) check(prefs.edit().putLong("receivedVersion", version).commit())
+                 }
+-                if (link.localRevision == row.revision) continue
+-                val savedLink = link
+-                val target = db.collection("widgetMovements").document(link.documentId)
+-                val state = db.collection("widgetState").document("finanze")
+-                val result = db.runTransaction { transaction ->
+-                    val stateSnapshot = transaction.get(state)
+-                    val snapshot = transaction.get(target)
+-                    val version = stateSnapshot.getLong("version") ?: error("Completa l’abbinamento in ChezNous")
+-                    val remote = snapshot.data
+-                    val active = row.account == 2 && !row.deleted
+-                    val proposed = chezNousPayload(row, remote?.get("uid") as? String ?: user.uid, true)!!
+-                        .toMutableMap().apply {
+-                            this["sourceId"] = remote?.get("sourceId") ?: savedLink.documentId.substringAfter('_')
+-                            this["revision"] = (snapshot.getLong("revision") ?: -1L) + 1
+-                            this["createdAt"] = snapshot.getLong("createdAt")?.takeIf { it > 0 }
+-                                ?: row.createdAt.takeIf { it > 0 } ?: legacyInsertionTime(savedLink.documentId)
+-                        }
+-                    val same = remote != null && listOf("active", "cents", "date", "note").all { remote[it] == proposed[it] }
+-                        && (snapshot.getLong("createdAt") ?: 0L) == proposed["createdAt"]
+-                    val conflict = remote != null && active && !same &&
+-                        (remote["active"] != true || snapshot.getLong("revision") != savedLink.remoteRevision)
+-                    if (same || conflict) Pair(remote!!, conflict)
+-                    else {
+-                        transaction.set(target, proposed)
+-                        transaction.set(state, mapOf("version" to version + 1,
+-                            "updatedAt" to FieldValue.serverTimestamp()))
+-                        Pair(proposed, false)
+-                    }
+-                }.await()
+-                val remote = result.first
+-                if (result.second) conflicts++
+-                dao.mergeShared(link.documentId, (remote["revision"] as Number).toLong(), remote["active"] == true,
+-                    (remote["cents"] as Number).toLong(), remote["date"] as String, remote["note"] as String,
+-                    expectedLocalRevision = row.revision, conflict = result.second,
+-                    createdAt = (remote["createdAt"] as? Number)?.toLong() ?: 0L)
+-            }
+-            progress("state")
+-            val state = db.collection("widgetState").document("finanze").get(Source.SERVER).await()
+-            val version = state.getLong("version") ?: error("Finanze non inizializzate")
+-            if (prefs.getLong("receivedVersion", -1) != version) {
+-                var merged = true
++            } else {
+                 progress("download")
+-                val documents = db.collection("widgetMovements").get(Source.SERVER).await()
+-                progress("local")
+-                MoneyDatabase.get(context).withTransaction {
+-                    for (doc in documents) {
+-                        val active = doc.getBoolean("active") ?: continue
+-                        val date = doc.getString("date") ?: continue
+-                        if (active && runCatching { java.time.LocalDate.parse(date) }.isFailure) continue
+-                        merged = dao.mergeShared(doc.id, doc.getLong("revision") ?: continue, active,
+-                            doc.getLong("cents") ?: continue, date, doc.getString("note") ?: "",
+-                            createdAt = doc.getLong("createdAt") ?: 0L) && merged
+-                    }
+-                    // Keep pre-link local history accessible, but exclude it from the canonical shared totals.
+-                    val archive = dao.allForExport().filter { it.id in baseline && it.account == 2 && dao.sharedLink(it.id) == null }
+-                    dao.archiveShared(archive.map { SharedArchive(it.id) })
+-                }
+-                // A concurrent server write advances the version, so the next pass fetches again.
+-                if (merged) check(prefs.edit().putLong("receivedVersion", version).commit())
+-            }
+-            if (prefs.getBoolean("personalAndrea", false)) {
+                 val personal = db.collection("personalNovelli").document(user.uid)
+                 val snapshot = personal.get(Source.SERVER).await()
+                 val pending = snapshot.get("pending") as? List<*> ?: emptyList<Any>()
+                 val rejected = mutableListOf<Map<*, *>>()
++                progress("local")
++                val incoming = mutableSetOf<String>()
++                val acknowledged = mutableSetOf<String>()
+                 val rows = MoneyDatabase.get(context).withTransaction {
+                     check(prefs.getBoolean("personalAndrea", false))
+                     for (entry in pending) {
+                         val change = entry as? Map<*, *> ?: continue
+                         val id = change["id"] as? String ?: continue
+                         val old = dao.get(id)
+-                        when (personalAction(old, change)) {
++                        val action = personalAction(old, change)
++                        if (action != "conflict") acknowledged.add(id)
++                        if (action == "insert" || action == "edit" || action == "delete") incoming.add(id)
++                        when (action) {
+                             "insert" -> dao.insert(Movement(id = id, account = 1,
+                                 cents = change["cents"] as Long, date = change["date"] as String,
+                                 note = change["note"] as String, createdAt = change["createdAt"] as Long))
+@@ -202,8 +227,12 @@
+                             "cents" to it.cents, "note" to it.note, "createdAt" to it.createdAt,
+                             "revision" to it.revision, "opening" to it.opening) }
+                 }
++                receivedCount = incoming.size
++                sentCount = changedPersonalRows(snapshot.get("rows") as? List<*> ?: emptyList<Any>(), rows, acknowledged)
++                conflicts = (snapshot.get("conflicts") as? List<*>)?.size ?: 0
+                 if (pending.isNotEmpty() || snapshot.get("rows") != rows || snapshot.getLong("protocol") != 2L) {
+-                    db.runTransaction { tx ->
++                    progress("upload")
++                    conflicts = db.runTransaction { tx ->
+                         val current = tx.get(personal)
+                         val queued = current.get("pending") as? List<*> ?: emptyList<Any>()
+                         val previous = current.get("conflicts") as? List<*> ?: emptyList<Any>()
+@@ -212,15 +241,14 @@
+                             "pending" to queued.filterNot { it in pending },
+                             "conflicts" to (previous + rejected).distinct(),
+                             "updatedAt" to FieldValue.serverTimestamp()))
+-                        null
++                        (previous + rejected).distinct().size
+                     }.await()
+                 }
+-                prefs.edit().putLong("personalSent", System.currentTimeMillis()).apply()
+-            }
+-            prefs.edit().putString("connectionState", "connected").putLong("lastSuccess", System.currentTimeMillis())
+-                .putString("status", if (conflicts > 0)
+-                "ChezNous aggiornato · $conflicts conflitti da rivedere"
+-                else "ChezNous aggiornato ↔ Novelli-Racca").apply()
++            }
++            report.edit().putString("connectionState", "connected").putLong("lastSuccess", System.currentTimeMillis())
++                .putInt("sentCount", sentCount).putInt("receivedCount", receivedCount)
++                .putInt("conflictCount", conflicts)
++                .putString("status", if (personalAccount) "ChezNous aggiornato ↔ Novelli" else "ChezNous aggiornato ↔ Novelli-Racca").apply()
+             true
+         } } catch (e: Exception) {
+             if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+@@ -231,7 +259,7 @@
+                 else -> if (e.message in listOf("identity-missing", "identity-mismatch")) "IDENTITY" else "LOCAL_ERROR"
+             }
+             val failure = chezFailureFeedback(stage, code)
+-            prefs.edit().putString("connectionState", "error").putString("checkStage", stage)
++            report.edit().putString("connectionState", "error").putString("checkStage", stage)
+                 .putString("failureCode", code).putString("failureTitle", failure.title)
+                 .putString("failureDetail", failure.detail).putLong("lastAttempt", System.currentTimeMillis())
+                 .putString("status", failure.detail).apply()
+@@ -272,3 +300,13 @@
+     if (old.cents == cents && old.note == note && old.date == date) return "done"
+     return if (revision == old.revision) "edit" else "conflict"
+ }
++
++// Compare movement contents, excluding acknowledgements of web changes and metadata upgrades.
++internal fun changedPersonalRows(before: List<*>, after: List<*>, incoming: Set<String>): Int {
++    fun index(rows: List<*>) = rows.filterIsInstance<Map<*, *>>().associateBy { it["id"] as String }
++    val old = index(before)
++    val current = index(after)
++    return (old.keys + current.keys).count { id ->
++        id !in incoming && listOf("cents", "date", "note", "opening").any { old[id]?.get(it) != current[id]?.get(it) }
++    }
++}
