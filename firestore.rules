@@ -1,6 +1,21 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /personalNovelli/{uid} {
+      allow get: if (autorizzato() && request.auth.token.email == 'andrea.novelli.to.94@gmail.com')
+        || (telefonoCondiviso() && request.auth.uid == uid);
+      allow create, update: if telefonoCondiviso() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['rows', 'updatedAt', 'protocol', 'pending', 'conflicts'])
+        && request.resource.data.rows is list && request.resource.data.updatedAt == request.time
+        && (request.resource.data.get('protocol', 1) == 2 || resource == null || resource.data.get('protocol', 1) == 1);
+      allow update: if autorizzato() && request.auth.token.email == 'andrea.novelli.to.94@gmail.com'
+        && resource.data.get('protocol', 1) == 2
+        && get(/databases/$(database)/documents/widgetDevices/$(uid)).data.enabled == true
+        && get(/databases/$(database)/documents/widgetDevices/$(uid)).data.bidirectional == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pending', 'conflicts'])
+        && request.resource.data.pending is list && request.resource.data.pending.hasAll(resource.data.pending)
+        && request.resource.data.conflicts is list && resource.data.conflicts.hasAll(request.resource.data.conflicts);
+    }
     function autorizzato() {
       return request.auth != null
         && request.auth.token.email_verified == true
