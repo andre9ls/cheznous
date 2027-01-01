@@ -1,0 +1,109 @@
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -12,8 +12,8 @@
+         applicationId = "it.andreanovelli.moneymanager"
+         minSdk = 31
+         targetSdk = 36
+-        versionCode = 29
+-        versionName = "0.9.9"
++        versionCode = 30
++        versionName = "1.0.0"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+     }
+     buildFeatures { compose = true }
+--- a/app/src/main/java/it/andreanovelli/moneymanager/MainActivity.kt
++++ b/app/src/main/java/it/andreanovelli/moneymanager/MainActivity.kt
+@@ -195,7 +195,7 @@
+                 }
+                 val active = chezEnabled && (!personal || chezPrefs.getBoolean("personalAndrea", false))
+                 val connection = if (personal && !active) ConnectionFeedback("Collegamento non attivo",
+-                    if (chezEnabled) "Attiva la sincronizzazione personale nei dettagli." else "Collega prima Novelli-Racca a ChezNous.", true)
++                    if (chezEnabled) "Attiva la sincronizzazione personale nei dettagli." else "Collega prima Cointestato a ChezNous.", true)
+                 else chezConnectionFeedback(active,
+                     report.getString("connectionState", null), report.getLong("lastSuccess", 0L),
+                     report.getLong("checkStarted", 0L), maxOf(now, System.currentTimeMillis()))
+@@ -250,7 +250,7 @@
+                                 "Diagnosi: " + report.getString("failureCode", "—") + " · " +
+                                     chezStageLabel(report.getString("checkStage", "auth")!!))
+                             if (personal) {
+-                                Text("Sincronizza Novelli con ChezNous. Andrea Novelli può aggiungere, modificare ed eliminare movimenti dal sito. Disattivando, la copia già inviata resta online.")
++                                Text("Sincronizza Personale con ChezNous. Andrea Novelli può aggiungere, modificare ed eliminare movimenti dal sito. Disattivando, la copia già inviata resta online.")
+                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                     Switch(checked = active, enabled = chezEnabled && !connection.busy, onCheckedChange = {
+                                         chezPrefs.edit().putBoolean("personalAndrea", it).apply()
+@@ -264,7 +264,7 @@
+                                     SelectionContainer { Text(chezPrefs.getString("uid", "")!!) }
+                                 }
+                             } else {
+-                                Text("Novelli-Racca si aggiorna in entrambe le direzioni con le Finanze di ChezNous, compreso lo storico del sito. Il vecchio storico locale è conservato separatamente, escluso dai totali condivisi.")
++                                Text("Cointestato si aggiorna in entrambe le direzioni con le Finanze di ChezNous, compreso lo storico del sito. Il vecchio storico locale è conservato separatamente, escluso dai totali condivisi.")
+                                 val enabled = chezPrefs.getBoolean("enabled", false)
+                                 if (enabled) {
+                                     Text("Codice da inserire su ChezNous:")
+@@ -330,7 +330,7 @@
+                     TextButton(onClick = { showArchive = !showArchive }) {
+                         Text(if (showArchive) "Nascondi storico locale precedente" else "Storico locale precedente (${archived.size})")
+                     }
+-                    if (showArchive) Text("Conservato per consultazione; escluso dai totali Novelli-Racca per evitare doppi conteggi.")
++                    if (showArchive) Text("Conservato per consultazione; escluso dai totali Cointestato per evitare doppi conteggi.")
+                 }
+                 if (showArchive) items(archived, key = { "archive-${it.id}" }) { row ->
+                     ListItem(headlineContent = { Text(row.note.ifBlank { "Movimento precedente" }) },
+--- a/app/src/main/java/it/andreanovelli/moneymanager/ChezNous.kt
++++ b/app/src/main/java/it/andreanovelli/moneymanager/ChezNous.kt
+@@ -248,7 +248,7 @@
+             report.edit().putString("connectionState", "connected").putLong("lastSuccess", System.currentTimeMillis())
+                 .putInt("sentCount", sentCount).putInt("receivedCount", receivedCount)
+                 .putInt("conflictCount", conflicts)
+-                .putString("status", if (personalAccount) "ChezNous aggiornato ↔ Novelli" else "ChezNous aggiornato ↔ Novelli-Racca").apply()
++                .putString("status", if (personalAccount) "ChezNous aggiornato ↔ Personale" else "ChezNous aggiornato ↔ Cointestato").apply()
+             true
+         } } catch (e: Exception) {
+             if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+--- a/app/src/main/java/it/andreanovelli/moneymanager/Data.kt
++++ b/app/src/main/java/it/andreanovelli/moneymanager/Data.kt
+@@ -183,13 +183,20 @@
+ fun money(cents: Long): String = NumberFormat.getCurrencyInstance(Locale.ITALY)
+     .format(BigDecimal.valueOf(cents, 2))
+ 
+-fun defaultAccountName(account: Int): String = if (account == 1) "Novelli" else "Novelli-Racca"
++fun defaultAccountName(account: Int): String = if (account == 1) "Personale" else "Cointestato"
+ 
+ fun migrateAccountNames(context: Context) {
+     val preferences = context.getSharedPreferences("accounts", Context.MODE_PRIVATE)
+-    if (!preferences.getBoolean("named_accounts_v2", false)) {
+-        preferences.edit().putString("name1", defaultAccountName(1))
+-            .putString("name2", defaultAccountName(2)).putBoolean("named_accounts_v2", true).apply()
++    if (!preferences.getBoolean("named_accounts_v3", false)) {
++        val edit = preferences.edit()
++        for ((account, previous) in listOf(1 to "Novelli", 2 to "Novelli-Racca")) {
++            val current = preferences.getString("name$account", null)
++            if (!preferences.getBoolean("named_accounts_v2", false) || current.isNullOrBlank() ||
++                current.trim().equals(previous, ignoreCase = true)) {
++                edit.putString("name$account", defaultAccountName(account))
++            }
++        }
++        edit.putBoolean("named_accounts_v2", true).putBoolean("named_accounts_v3", true).apply()
+     }
+ }
+ 
+--- a/app/src/main/java/it/andreanovelli/moneymanager/ConnectionFeedback.kt
++++ b/app/src/main/java/it/andreanovelli/moneymanager/ConnectionFeedback.kt
+@@ -7,7 +7,7 @@
+ internal fun chezConnectionFeedback(enabled: Boolean, state: String?, lastSuccess: Long,
+     checkStarted: Long, now: Long): ConnectionFeedback {
+     if (!enabled) return ConnectionFeedback("Collegamento non attivo",
+-        "Attiva il collegamento per condividere i movimenti Novelli-Racca con ChezNous.", problem = true)
++        "Attiva il collegamento per condividere i movimenti Cointestato con ChezNous.", problem = true)
+     if (state == "waiting") return ConnectionFeedback("Autorizzazione necessaria",
+         "Apri ChezNous → Finanze → Collega widget e inserisci il codice nei dettagli. La sincronizzazione non è ancora attiva.", true)
+     if (state == "upgrade" || state == "denied") return ConnectionFeedback("Da riautorizzare su ChezNous",
+@@ -20,7 +20,7 @@
+             "L’ultimo tentativo non è stato completato. Verifica Internet e riprova; i movimenti restano salvati sul telefono.", true)
+     if (state == "connected" && lastSuccess > 0) return ConnectionFeedback(
+         if (now - lastSuccess in 0..120_000) "Collegamento bidirezionale verificato" else "Ultimo collegamento riuscito",
+-        "Novelli-Racca ↔ Finanze ChezNous: inserimenti, modifiche ed eliminazioni condivisi. La data sotto indica l’ultima conferma del server.")
++        "Cointestato ↔ Finanze ChezNous: inserimenti, modifiche ed eliminazioni condivisi. La data sotto indica l’ultima conferma del server.")
+     return ConnectionFeedback("Collegamento da verificare",
+         "Il codice è presente, ma serve una nuova conferma del server. Tocca Verifica e sincronizza ora.", true)
+ }
