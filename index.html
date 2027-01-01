@@ -1055,17 +1055,14 @@
         </div>
         <!-- Card Saldo -->
         <div class="finanze-card">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <div style="font-size: 0.85rem; font-weight: 700; letter-spacing: 1px; opacity: 0.75;" id="nome-conto">Saldo Cointestato</div>
-                <button type="button" id="rettifica-famiglia" onclick="rettificaSaldo()" style="background: none; border: 1px solid rgba(0,0,0,0.15); padding: 3px 8px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; color: var(--color-text);">✏️ Rettifica</button>
-            </div>
+            <div id="nome-conto" style="font-size:0.85rem;font-weight:700;letter-spacing:1px;opacity:0.75">Saldo Cointestato</div>
             <div id="finanze-saldo" class="finanze-saldo" style="color: #4a8f5e;">—</div>
             <div id="saldi-voci" hidden style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0"></div>
-        </div>
-
-        <div class="finanze-card" style="margin-bottom: 20px;">
-            <button type="button" id="finanze-verifica-btn" class="finanze-tipo-btn" style="width: 100%; background: var(--color-green);" onclick="confermaSaldoBanca()" disabled>Saldo Verificato</button>
-            <p id="finanze-ultima-verifica" role="status" style="font-size: 0.85rem; line-height: 1.5; margin-top: 12px;">In attesa dei dati…</p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">
+                <button type="button" id="finanze-verifica-btn" class="finanze-tipo-btn" style="flex:1 1 145px;background:var(--color-green)" onclick="confermaSaldoBanca()" disabled>Conferma Saldo</button>
+                <button type="button" id="rettifica-famiglia" class="finanze-tipo-btn" style="flex:1 1 145px;background:transparent;border:1px solid #8888;color:var(--color-text)" onclick="rettificaSaldo()">Rettifica Saldo</button>
+            </div>
+            <p id="finanze-ultima-verifica" role="status" style="font-size:0.85rem;line-height:1.5;margin:10px 0 0">In attesa dei dati…</p>
         </div>
 
         <p id="avviso-personale" hidden style="margin-bottom:16px;font-size:.9rem">Senza collegamento, le voci restano in questo browser.</p>
@@ -2370,18 +2367,18 @@
                 !finanzeCaricate || !widgetCaricati || !finanzeMigrate || migrazioneFinanzeInCorso || verificaInCorso;
             const verifica = personale ? leggiPersonale().verifica : finanzeVerifica;
             if (!personale && verificaInCorso) {
-                status.textContent = 'Salvataggio verifica…';
+                status.textContent = 'Salvataggio conferma…';
                 return;
             }
             const data = personale ? new Date(verifica?.data) : verifica?.data?.toDate?.();
             const centesimi = personale ? verifica?.saldo : verifica?.saldoCentesimi;
             if (!Number.isFinite(data?.getTime()) || !Number.isSafeInteger(centesimi)) {
-                status.textContent = 'Nessuna verifica registrata.';
+                status.textContent = 'Nessuna conferma registrata.';
                 return;
             }
             const giorno = data.toLocaleDateString('it-IT', {day:'2-digit', month:'2-digit', timeZone:'Europe/Rome'});
             const saldo = (centesimi / 100).toLocaleString('it-IT', {minimumFractionDigits:2, maximumFractionDigits:2, useGrouping:true});
-            status.textContent = `Al ${giorno} verificati ${saldo} €`;
+            status.textContent = `Al ${giorno} confermati ${saldo} €`;
         }
 
         async function confermaSaldoBanca() {
@@ -2417,7 +2414,7 @@
                 finanzeVerifica = verificaSaldoInAttesa;
                 verificaSaldoInAttesa = null;
                 renderVerificaSaldo();
-                setSyncStatus('✅ Verifica saldo salvata', 3000);
+                setSyncStatus('✅ Saldo confermato', 3000);
                 docRef.get({ source: 'server' }).then(snapshot => {
                     finanzeVerifica = snapshot.data({ serverTimestamps: 'estimate' })?.finanze_verifica || finanzeVerifica;
                     renderVerificaSaldo();
@@ -2425,7 +2422,7 @@
             } catch (error) {
                 alert(error.message === 'saldo-cambiato'
                     ? 'Il saldo è cambiato durante la verifica. Confrontalo nuovamente con quello della banca.'
-                    : 'Verifica non salvata. Controlla la connessione e riprova.');
+                    : 'Conferma non salvata. Controlla la connessione e riprova.');
             } finally {
                 verificaInCorso = false;
                 verificaSaldoInAttesa = null;
