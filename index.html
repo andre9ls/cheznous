@@ -1060,7 +1060,17 @@
             <button class="finanze-tipo-btn" aria-pressed="true" onclick="scegliConto(false)">Famiglia</button>
             <button class="finanze-tipo-btn" aria-pressed="false" onclick="scegliConto(true)">Personale</button>
         </div>
-        <p id="avviso-personale" hidden style="margin-bottom:16px;font-size:.9rem">Dati salvati solo in questo browser. Se cancelli i dati del sito perderai lo storico personale.</p>
+        <p id="avviso-personale" hidden style="margin-bottom:16px;font-size:.9rem">Le voci inserite qui restano nel browser. Quelle del widget si modificano in MoneyManager. Se cancelli i dati del sito perderai solo le voci locali.</p>
+        <section hidden id="novelli" class="finanze-card" style="margin-bottom:16px">
+            <strong>MoneyManager · Novelli</strong>
+            <p id="novelli-stato" role="status" style="margin:10px 0"></p>
+            <details><summary>Gestisci telefono</summary>
+                <p>Attiva “Conto personale → ChezNous” in Novelli e copia il codice. Il telefono deve essere già collegato in Famiglia.</p>
+                <input class="finanze-input-field" id="novelli-id" placeholder="Codice del telefono" aria-label="Codice personale MoneyManager" autocomplete="off" style="width:100%;margin:10px 0">
+                <button class="finanze-tipo-btn" onclick="associaNovelli()">Collega</button>
+                <button class="finanze-tipo-btn" onclick="associaNovelli(true)">Nascondi su questo browser</button>
+            </details>
+        </section>
         <!-- Card Saldo -->
         <div class="finanze-card">
             <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -1919,6 +1929,57 @@
         let chiavePersonale = null;
         const campo = id => document.getElementById(id);
 
+        let stopNovelli = null;
+        let novelli = [];
+        const personaleAndrea = () => auth.currentUser?.email === 'andrea.novelli.to.94@gmail.com';
+        const codiceValido = id => /^[A-Za-z0-9_-]{20,128}$/.test(id);
+
+        function associaNovelli(rimuovi = false) {
+            if (!personaleAndrea() || !personale) return;
+            const id = campo('novelli-id').value.trim();
+            if (!rimuovi && !codiceValido(id)) return alert('Copia il codice completo da Novelli.');
+            const key = chiavePersonale + '.telefono';
+            if (rimuovi) localStorage.removeItem(key);
+            else localStorage.setItem(key, id);
+            ascoltaNovelli();
+            renderFinanzeUI();
+        }
+
+        function ascoltaNovelli() {
+            stopNovelli?.();
+            stopNovelli = null;
+            novelli = [];
+            const status = campo('novelli-stato');
+            status.textContent = '';
+            campo('novelli-id').value = '';
+            campo('novelli').hidden = !personale || !personaleAndrea();
+            if (campo('novelli').hidden) return;
+            let id;
+            try { id = localStorage.getItem(chiavePersonale + '.telefono'); } catch { return; }
+            if (!codiceValido(id)) {
+                status.textContent = 'Collega il telefono per vedere anche i movimenti del widget.';
+                return;
+            }
+            campo('novelli-id').value = id;
+            status.textContent = 'Connessione a MoneyManager…';
+            stopNovelli = db.collection('personalNovelli').doc(id).onSnapshot({includeMetadataChanges:true}, snap => {
+                const data = snap.data();
+                novelli = (data?.rows || []).filter(r => r && typeof r.note === 'string' &&
+                    typeof r.date === 'string' && Number.isSafeInteger(r.createdAt)).map((r,i) => {
+                    const m = movimentoWidget({id:'novelli_' + i, data:()=>({...r, active:true, uid:'android', note:r.opening ? 'Saldo iniziale' : r.note})});
+                    return m && {...m, personaleWidget:true, apertura:r.opening === true};
+                }).filter(Boolean);
+                status.textContent = !data ? 'In attesa del primo invio dal telefono.' :
+                    (snap.metadata.fromCache ? 'Copia offline' : 'Ultima modifica') + ' · ' +
+                    data.updatedAt.toDate().toLocaleString('it-IT') + ' · ' + novelli.length + ' voci dal telefono incluse nel saldo.';
+                renderFinanzeUI();
+            }, () => {
+                novelli = [];
+                status.textContent = 'Collegamento non disponibile. Il saldo include solo le voci locali.';
+                renderFinanzeUI();
+            });
+        }
+
         function leggiPersonale() {
             if (!chiavePersonale) throw new Error('Accesso richiesto');
             const dati = JSON.parse(localStorage.getItem(chiavePersonale) ?? '{"righe":{}}');
@@ -1932,7 +1993,7 @@
                 .map(([id, riga]) => movimentoWidget({id, data: () => riga})).filter(Boolean);
         }
 
-        const tuttiMovimentiFinanze = () => personale ? righePersonali(leggiPersonale()) : movimentiFamiglia();
+        const tuttiMovimentiFinanze = () => personale ? [...righePersonali(leggiPersonale()), ...novelli] : movimentiFamiglia();
 
         function aggiornaPersonale(modifica) {
             try {
@@ -1952,6 +2013,7 @@
             if (!reset && (editingFinanzeId || campo('finanze-desc').value || campo('finanze-importo').value)
                 && !confirm('Cambiare conto e scartare le modifiche non salvate?')) return;
             personale = privato;
+            ascoltaNovelli();
             campo('finanze-desc').value = campo('finanze-importo').value = '';
             setFinanzeTipo('spesa');
             campo('nome-conto').textContent = personale ? 'Saldo personale' : 'Saldo famiglia';
@@ -2204,7 +2266,7 @@
 
         async function confermaSaldoBanca() {
             if (personale) return aggiornaPersonale(dati => {
-                dati.verifica = {data: Date.now(), saldo: saldoInCentesimi(righePersonali(dati))};
+                dati.verifica = {data: Date.now(), saldo: saldoInCentesimi([...righePersonali(dati), ...novelli])};
             });
             if (!finanzeCaricate || !widgetCaricati || verificaInCorso) return;
             const saldoConfermato = saldoInCentesimi(tuttiMovimentiFinanze());
@@ -2339,6 +2401,7 @@
             let totEntrate = 0;
             let totUscite = 0;
             (movimenti || []).forEach(m => {
+                if (m.apertura) return;
                 if (m.tipo === 'accredito') totEntrate += m.importo;
                 else if (m.tipo === 'spesa') totUscite += m.importo;
             });
@@ -2353,13 +2416,13 @@
             usciteEl.textContent = '- ' + totUscite.toLocaleString('it-IT', { useGrouping: true, minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 
             if (editingFinanzeId) return;
-            if (!movimenti || movimenti.length === 0) {
+            if (!movimenti || !movimenti.some(m => !m.apertura)) {
                 listaEl.innerHTML = '<div style="text-align: center; color: #777; font-size: 0.9rem; padding: 12px 0;">Nessun movimento registrato</div>';
                 return;
             }
 
             const euro = centesimi => (centesimi / 100).toLocaleString('it-IT', { style: 'currency', currency: 'EUR', useGrouping: true });
-            listaEl.innerHTML = raggruppaMovimentiPerMese(movimenti).map(gruppo => `
+            listaEl.innerHTML = raggruppaMovimentiPerMese(movimenti.filter(m => !m.apertura)).map(gruppo => `
                 <section class="finanze-mese">
                     <h3>${gruppo.titolo}</h3>
                     <div class="finanze-mese-totali">
@@ -2383,8 +2446,8 @@
                         <div style="display: flex; align-items: center; gap: 10px;">
                             <b style="color: ${col}; font-size: 1rem;">${sgn} ${impFmt} €</b>
 
-                            <button class="finanze-del-btn" title="Modifica" onclick="apriEditRow('${m.id}')">✏️</button>
-                            <button class="finanze-del-btn" title="Elimina" onclick="eliminaTransazione('${m.id}')">✕</button>
+                            ${m.personaleWidget ? '' : `<button class="finanze-del-btn" title="Modifica" onclick="apriEditRow('${m.id}')">✏️</button>
+                            <button class="finanze-del-btn" title="Elimina" onclick="eliminaTransazione('${m.id}')">✕</button>`}
                         </div>
                     </div>
                 `;
