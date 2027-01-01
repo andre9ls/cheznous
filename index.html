@@ -1060,12 +1060,14 @@
             <button class="finanze-tipo-btn" aria-pressed="true" onclick="scegliConto(false)">Famiglia</button>
             <button class="finanze-tipo-btn" aria-pressed="false" onclick="scegliConto(true)">Personale</button>
         </div>
-        <p id="avviso-personale" hidden style="margin-bottom:16px;font-size:.9rem">Le voci inserite qui restano nel browser. Quelle del widget si modificano in MoneyManager. Se cancelli i dati del sito perderai solo le voci locali.</p>
+        <p id="avviso-personale" hidden style="margin-bottom:16px;font-size:.9rem">Senza collegamento, le voci restano in questo browser.</p>
         <section hidden id="novelli" class="finanze-card" style="margin-bottom:16px">
             <strong>MoneyManager · Novelli</strong>
             <p id="novelli-stato" role="status" style="margin:10px 0"></p>
+            <button type="button" class="finanze-tipo-btn" hidden id="novelli-importa" onclick="importaNovelli()"></button>
+            <div id="novelli-conflitti"></div>
             <details><summary>Gestisci telefono</summary>
-                <p>Attiva “Conto personale → ChezNous” in Novelli e copia il codice. Il telefono deve essere già collegato in Famiglia.</p>
+                <p>Attiva “Conto personale ↔ ChezNous” in Novelli e copia il codice. Il telefono deve essere già collegato in Famiglia.</p>
                 <input class="finanze-input-field" id="novelli-id" placeholder="Codice del telefono" aria-label="Codice personale MoneyManager" autocomplete="off" style="width:100%;margin:10px 0">
                 <button class="finanze-tipo-btn" onclick="associaNovelli()">Collega</button>
                 <button class="finanze-tipo-btn" onclick="associaNovelli(true)">Nascondi su questo browser</button>
@@ -1945,8 +1947,88 @@
         const personaleAndrea = () => auth.currentUser?.email === 'andrea.novelli.to.94@gmail.com';
         const codiceValido = id => /^[A-Za-z0-9_-]{20,128}$/.test(id);
 
+        let novRef = null, novReady = false, novLegacy = false, novBusy = false;
+        const idNovelli = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,256}$/.test(id);
+        const inLocale = () => 'Le nuove voci restano in questo browser finché non attivi la sincronizzazione.';
+        function comandoNovelli(id, valori, base, createdAt) {
+            const voce = voceValida(valori.voce);
+            const tag = voce !== 'Conto' || /^\[(Conto|Satispay|Revolut|Contanti)\]/.test(valori.note);
+            const note = (tag ? '[' + voce + '] ' : '') + valori.note;
+            if (note.length > 200) throw Error('nota');
+            return {id, base, createdAt, note, date:valori.date, cents:valori.cents,
+                deleted:!valori.active, token:crypto.randomUUID()};
+        }
+
+        async function inviaNovelli(crea, risolto = null) {
+            if (novBusy || !novReady || !novRef) return false;
+            const ref = novRef;
+            novBusy = true;
+            try {
+                const ops = crea();
+                await db.runTransaction(async tx => {
+                    const d = (await tx.get(ref)).data();
+                    if (ref !== novRef || d?.protocol !== 2) throw Error('stato');
+                    const pending = [...d.pending];
+                    const current = new Map(d.rows.map(r => [r.id, r]));
+                    for (const op of ops) {
+                        const row = current.get(op.id);
+                        if ((row?.revision ?? -1) !== op.base || row?.opening || pending.some(p => p.id === op.id))
+                            throw Error('conflitto');
+                        pending.push(op);
+                    }
+                    const update = {pending};
+                    if (risolto) update.conflicts = d.conflicts.filter(c => c.token !== risolto);
+                    tx.update(ref, update);
+                });
+                return true;
+            } catch (e) {
+                alert(e.message === 'nota' ? 'Accorcia la descrizione per includere la voce del saldo.' :
+                    e.message === 'conflitto' ? 'Movimento già modificato. Riaprilo dopo la sincronizzazione.' :
+                    'Invio non riuscito. Controlla la rete e il collegamento MoneyManager.');
+                return false;
+            } finally { novBusy = false; }
+        }
+
+        async function importaNovelli() {
+            if (!novReady || novBusy || editingFinanzeId) return;
+            const dati = leggiPersonale();
+            const locali = righePersonali(dati).filter(m => !novelli.some(n => n.remoteId === m.id));
+            if (!locali.length || !confirm('Inviare ' + locali.length + ' voci locali al telefono? Verifica di non averle già inserite a mano in MoneyManager.')) return;
+            const key = chiavePersonale;
+            if (await inviaNovelli(() => locali.map(m => comandoNovelli(m.id, dati.righe[m.id], -1, m.insertedAt)))) {
+                if (key === chiavePersonale) aggiornaPersonale(d => {
+                    for (const m of locali) if (d.righe[m.id]?.revision === m.revision) delete d.righe[m.id];
+                });
+            }
+        }
+
+        function mostraConflitti(d) {
+            const box = campo('novelli-conflitti');
+            box.textContent = '';
+            for (const c of d.conflicts || []) {
+                const p = document.createElement('p');
+                p.textContent = 'Modifica non applicata · ' + (c.deleted ? 'Eliminazione' :
+                    c.date + ' · ' + c.note + ' · ' + (c.cents / 100).toFixed(2) + ' €');
+                const btn = document.createElement('button');
+                btn.className = 'finanze-tipo-btn';
+                btn.textContent = 'Mantieni versione telefono';
+                btn.onclick = () => inviaNovelli(() => [], c.token);
+                box.append(p, btn);
+                const row = d.rows.find(r => r.id === c.id);
+                if (!row || row.opening) continue;
+                const retry = document.createElement('button');
+                retry.className = 'finanze-tipo-btn';
+                retry.textContent = 'Riapplica modifica';
+                retry.onclick = () => {
+                    if (confirm('Applicare la modifica al movimento ' + row.date + ' · ' + row.note + ' · ' + (row.cents/100).toFixed(2) + ' €?'))
+                        inviaNovelli(() => [{...c, base:row.revision, token:crypto.randomUUID()}], c.token);
+                };
+                box.append(retry);
+            }
+        }
+
         function associaNovelli(rimuovi = false) {
-            if (!personaleAndrea() || !personale) return;
+            if (!personaleAndrea() || !personale || novBusy || editingFinanzeId) return;
             const id = campo('novelli-id').value.trim();
             if (!rimuovi && !codiceValido(id)) return alert('Copia il codice completo da Novelli.');
             const key = chiavePersonale + '.telefono';
@@ -1957,6 +2039,12 @@
         }
 
         function ascoltaNovelli() {
+            novLegacy = false;
+            novRef = null;
+            novReady = false;
+            campo('novelli-conflitti').textContent = '';
+            campo('novelli-importa').hidden = true;
+            campo('avviso-personale').textContent = inLocale();
             stopNovelli?.();
             stopNovelli = null;
             novelli = [];
@@ -1973,22 +2061,44 @@
             }
             campo('novelli-id').value = id;
             status.textContent = 'Connessione a MoneyManager…';
-            stopNovelli = db.collection('personalNovelli').doc(id).onSnapshot({includeMetadataChanges:true}, snap => {
+            const ref = novRef = db.collection('personalNovelli').doc(id);
+            campo('avviso-personale').textContent = 'Verifica del collegamento…';
+            stopNovelli = ref.onSnapshot({includeMetadataChanges:true}, snap => {
+                if (ref !== novRef) return;
                 const data = snap.data();
-                novelli = (data?.rows || []).filter(r => r && typeof r.note === 'string' &&
+                novReady = data?.protocol === 2;
+                novLegacy = !!data && !novReady;
+                const pending = novReady ? data.pending : [];
+                const rows = new Map((data?.rows || []).map((r,i) => [r.id ?? i,r]));
+                for (const op of pending) {
+                    if (op.deleted) rows.delete(op.id);
+                    else rows.set(op.id, {...op, attesa:true});
+                }
+                novelli = [...rows.values()].filter(r => r && typeof r.note === 'string' &&
                     typeof r.date === 'string' && Number.isSafeInteger(r.createdAt)).map((r,i) => {
-                    const m = movimentoWidget({id:'novelli_' + i, data:()=>({...r, active:true, uid:'android', note:r.opening ? 'Saldo iniziale' : r.note})});
-                    if (!m) return null;
+                    if (novReady && !idNovelli(r.id)) return null;
                     const tag = !r.opening && /^\[(Conto|Satispay|Revolut|Contanti)\](?: |$)/.exec(r.note);
-                    if (tag) m.desc = r.note.slice(tag[0].length) || (r.cents < 0 ? 'Spesa' : 'Accredito');
-                    return {...m, voce:tag ? tag[1] : 'Conto', personaleWidget:true, apertura:r.opening === true};
+                    const note = r.opening ? 'Saldo iniziale' : tag ? r.note.slice(tag[0].length) : r.note;
+                    const m = movimentoWidget({id:'novelli_' + (novReady ? r.id : i), data:()=>({...r, active:true, uid:'android', note})});
+                    if (!m) return null;
+                    return {...m, voce:tag ? tag[1] : 'Conto', personaleWidget:true, apertura:r.opening === true,
+                        remoteId:r.id, attesa:r.attesa === true};
                 }).filter(Boolean);
+                campo('avviso-personale').textContent = novReady ?
+                    'Le modifiche sono incluse nel saldo subito. MoneyManager le riceve alla sincronizzazione successiva.' : novLegacy ? inLocale() : 'Aggiorna e sincronizza MoneyManager 0.9.7.';
                 status.textContent = !data ? 'In attesa del primo invio dal telefono.' :
-                    (snap.metadata.fromCache ? 'Copia offline' : 'Ultima modifica') + ' · ' +
-                    data.updatedAt.toDate().toLocaleString('it-IT') + ' · ' + novelli.length + ' voci dal telefono incluse nel saldo.';
+                    (snap.metadata.fromCache ? 'Copia offline' : novReady ? 'Bidirezionale' : 'Solo ricezione · aggiorna MoneyManager alla 0.9.7') +
+                    ' · ' + data.updatedAt.toDate().toLocaleString('it-IT') + ' · ' + data.rows.length + ' voci sul telefono' +
+                    (pending.length ? ' · ' + pending.length + ' in attesa di conferma' : '');
+                mostraConflitti(data || {});
                 renderFinanzeUI();
             }, () => {
+                if (ref !== novRef) return;
                 novelli = [];
+                novLegacy = false;
+                novReady = false;
+                campo('novelli-conflitti').textContent = '';
+                campo('avviso-personale').textContent = 'Invio sospeso. Riapri Personale per riprovare.';
                 status.textContent = 'Collegamento non disponibile. Il saldo include solo le voci locali.';
                 renderFinanzeUI();
             });
@@ -2010,7 +2120,8 @@
                 }).filter(Boolean);
         }
 
-        const tuttiMovimentiFinanze = () => personale ? [...righePersonali(leggiPersonale()), ...novelli] : movimentiFamiglia();
+        const localiVisibili = dati => righePersonali(dati).filter(m => !novelli.some(n => n.remoteId === m.id));
+        const tuttiMovimentiFinanze = () => personale ? [...localiVisibili(leggiPersonale()), ...novelli] : movimentiFamiglia();
 
         function aggiornaPersonale(modifica) {
             try {
@@ -2026,7 +2137,7 @@
         }
 
         function scegliConto(privato, reset = false) {
-            if (!reset && (privato === personale || verificaInCorso || document.querySelector('.finanze-form button.modal-btn').disabled)) return;
+            if (!reset && (privato === personale || novBusy || verificaInCorso || document.querySelector('.finanze-form button.modal-btn').disabled)) return;
             if (!reset && (editingFinanzeId || campo('finanze-desc').value || campo('finanze-importo').value)
                 && !confirm('Cambiare conto e scartare le modifiche non salvate?')) return;
             personale = privato;
@@ -2144,6 +2255,16 @@
 
         async function scriviFinanza(id, changes, expectedRevision = null) {
             if (!finanzePronte()) return false;
+            if (personale && novBusy) return false;
+            if (personale && (id.startsWith('novelli_') || expectedRevision === null && novRef && !novLegacy)) {
+                if (!novReady) {
+                    alert('Attendi la connessione e sincronizza MoneyManager 0.9.7. Per usare solo il browser nascondi il telefono.');
+                    return false;
+                }
+                const m = novelli.find(r => r.id === id);
+                if (id.startsWith('novelli_') && (!m || m.attesa || m.apertura)) return false;
+                return inviaNovelli(() => [comandoNovelli(m?.remoteId ?? id, changes, expectedRevision ?? -1, m?.insertedAt ?? Date.now())]);
+            }
             if (personale) return aggiornaPersonale(dati => {
                 const old = dati.righe[id];
                 if (expectedRevision !== null && old?.revision !== expectedRevision) throw new Error('conflitto-finanze');
@@ -2286,7 +2407,7 @@
 
         async function confermaSaldoBanca() {
             if (personale) return aggiornaPersonale(dati => {
-                dati.verifica = {data: Date.now(), saldo: saldoInCentesimi([...righePersonali(dati), ...novelli])};
+                dati.verifica = {data: Date.now(), saldo: saldoInCentesimi([...localiVisibili(dati), ...novelli])};
             });
             if (!finanzeCaricate || !widgetCaricati || verificaInCorso) return;
             const saldoConfermato = saldoInCentesimi(tuttiMovimentiFinanze());
@@ -2373,7 +2494,7 @@
         }
 
         async function eliminaTransazione(id) {
-            if (!finanzePronte() || !confirm(personale ? 'Eliminare questo movimento personale?' : 'Eliminare questo movimento anche dagli altri dispositivi collegati?')) return;
+            if (!finanzePronte() || !confirm(personale ? (id.startsWith('novelli_') ? 'Eliminare questo movimento anche da MoneyManager?' : 'Eliminare questo movimento locale?') : 'Eliminare questo movimento anche dagli altri dispositivi collegati?')) return;
             const m = tuttiMovimentiFinanze().find(x => x.id === id);
             if (!m) return;
             await scriviFinanza(id, {active: false, cents: 0, date: '', note: ''}, m.revision);
@@ -2428,6 +2549,9 @@
                 else if (m.tipo === 'spesa') totUscite += m.importo;
             });
 
+            const locali = personale && novReady ? localiVisibili(leggiPersonale()).length : 0;
+            campo('novelli-importa').hidden = !locali;
+            campo('novelli-importa').textContent = 'Invia al telefono le voci locali (' + locali + ')';
             campo('saldi-voci').innerHTML = personale ? vociSaldo.map(v => {
                 const valore = (saldoVoce(movimenti, v) / 100).toLocaleString('it-IT', {style:'currency',currency:'EUR'});
                 return `<button type="button" aria-label="Rettifica ${v}, ${valore}" onclick="rettificaSaldo('${v}')"
@@ -2469,12 +2593,12 @@
                         <div style="display: flex; flex-direction: column; flex: 1;">
                             <span style="font-weight: 600;">${escapeHTML(m.desc)}</span>
                             ${fuori ? '<small style="color:#65518b">Fuori conto</small>' : ''}
-                            <span style="font-size: 0.75rem; opacity: 0.65;">${personale ? voceValida(m.voce) + ' · ' : ''}${escapeHTML(m.data)}${orarioInserimento(m)}${m.widget ? ' · Dal widget' : ''}</span>
+                            <span style="font-size: 0.75rem; opacity: 0.65;">${personale ? voceValida(m.voce) + ' · ' : ''}${escapeHTML(m.data)}${orarioInserimento(m)}${m.attesa ? ' · In attesa' : m.personaleWidget ? ' · MoneyManager' : personale ? ' · Locale' : m.widget ? ' · Dal widget' : ''}</span>
                         </div>
                         <div style="display: flex; align-items: center; gap: 10px;">
                             <b style="color: ${col}; font-size: 1rem;">${sgn} ${impFmt} €</b>
 
-                            ${m.personaleWidget ? '' : `<button class="finanze-del-btn" title="Modifica" onclick="apriEditRow('${m.id}')">✏️</button>
+                            ${m.personaleWidget && (!novReady || m.attesa) ? '' : `<button class="finanze-del-btn" title="Modifica" onclick="apriEditRow('${m.id}')">✏️</button>
                             <button class="finanze-del-btn" title="Elimina" onclick="eliminaTransazione('${m.id}')">✕</button>`}
                         </div>
                     </div>
@@ -2542,7 +2666,7 @@
             const movimenti = tuttiMovimentiFinanze();
             const saldoAttuale = (personale ? saldoVoce(movimenti, voce) : saldoInCentesimi(movimenti)) / 100;
 
-            const input = prompt(personale ? "Nuovo saldo " + voce + " (€) · Rettifica locale" : "Inserisci il nuovo saldo reale del conto (€):", saldoAttuale.toFixed(2));
+            const input = prompt(personale ? "Nuovo saldo " + voce + " (€)" + (novReady ? " · MoneyManager" : " · Rettifica locale") : "Inserisci il nuovo saldo reale del conto (€):", saldoAttuale.toFixed(2));
             if (input === null) return;
             const nuovoSaldo = parseFloat(input.replace(',', '.'));
             if (isNaN(nuovoSaldo)) {
