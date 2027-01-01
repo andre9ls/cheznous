@@ -303,14 +303,6 @@
             letter-spacing: -0.5px;
         }
 
-        .finanze-subtotals {
-            display: flex;
-            justify-content: space-around;
-            font-size: 0.85rem;
-            opacity: 0.85;
-            margin-top: 8px;
-        }
-
         .finanze-form {
             display: flex;
             flex-direction: column;
@@ -529,6 +521,7 @@
         }
         #finanze-modal [aria-pressed="true"] { background:var(--color-green); color:white; }
         #finanze-modal [hidden] { display:none !important; }
+        #avviso-personale:empty { display: none; }
         #finanze-modal > .panel-header { position: static; }
         .panel-header > h2 { flex: 1; margin: 0 !important; padding-left: 56px; }
         .panel-home {
@@ -790,7 +783,7 @@
             <button type="button" class="panel-home" aria-label="Torna alla homepage" title="Torna alla homepage" onclick="this.closest('dialog').close()">X</button>
         </div>
         <details id="finanze-stats">
-            <summary>💶 Finanze famiglia</summary>
+            <summary>💶 Finanze · Cointestato</summary>
             <div id="finanze-stats-content"></div>
         </details>
         <details id="piante-stats">
@@ -1057,47 +1050,44 @@
         </div>
 
         <div class="finanze-tipo-toggle" role="group" aria-label="Conto" style="margin-bottom:16px">
-            <button class="finanze-tipo-btn" aria-pressed="true" onclick="scegliConto(false)">Famiglia</button>
+            <button class="finanze-tipo-btn" aria-pressed="true" onclick="scegliConto(false)">Cointestato</button>
             <button class="finanze-tipo-btn" aria-pressed="false" onclick="scegliConto(true)">Personale</button>
         </div>
+        <!-- Card Saldo -->
+        <div class="finanze-card">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <div style="font-size: 0.85rem; font-weight: 700; letter-spacing: 1px; opacity: 0.75;" id="nome-conto">Saldo Cointestato</div>
+                <button type="button" id="rettifica-famiglia" onclick="rettificaSaldo()" style="background: none; border: 1px solid rgba(0,0,0,0.15); padding: 3px 8px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; color: var(--color-text);">✏️ Rettifica</button>
+            </div>
+            <div id="finanze-saldo" class="finanze-saldo" style="color: #4a8f5e;">—</div>
+            <div id="saldi-voci" hidden style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0"></div>
+        </div>
+
+        <div class="finanze-card" style="margin-bottom: 20px;">
+            <button type="button" id="finanze-verifica-btn" class="finanze-tipo-btn" style="width: 100%; background: var(--color-green);" onclick="confermaSaldoBanca()" disabled>Saldo Verificato</button>
+            <p id="finanze-ultima-verifica" role="status" style="font-size: 0.85rem; line-height: 1.5; margin-top: 12px;">In attesa dei dati…</p>
+        </div>
+
         <p id="avviso-personale" hidden style="margin-bottom:16px;font-size:.9rem">Senza collegamento, le voci restano in questo browser.</p>
         <section hidden id="novelli" class="finanze-card" style="margin-bottom:16px">
-            <strong>MoneyManager · Novelli</strong>
+            <strong>MoneyManager · Personale</strong>
             <p id="novelli-stato" role="status" style="margin:10px 0"></p>
             <button type="button" class="finanze-tipo-btn" hidden id="novelli-importa" onclick="importaNovelli()"></button>
             <div id="novelli-conflitti"></div>
             <details><summary>Gestisci telefono</summary>
-                <p>Attiva “Conto personale ↔ ChezNous” in Novelli e copia il codice. Il telefono deve essere già collegato in Famiglia.</p>
+                <p>Attiva “Conto personale ↔ ChezNous” in Personale e copia il codice. Il telefono deve essere già collegato in Cointestato.</p>
                 <input class="finanze-input-field" id="novelli-id" placeholder="Codice del telefono" aria-label="Codice personale MoneyManager" autocomplete="off" style="width:100%;margin:10px 0">
                 <button class="finanze-tipo-btn" onclick="associaNovelli()">Collega</button>
                 <button class="finanze-tipo-btn" onclick="associaNovelli(true)">Nascondi su questo browser</button>
             </details>
         </section>
-        <!-- Card Saldo -->
-        <div class="finanze-card">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <div style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; opacity: 0.75;" id="nome-conto">Saldo famiglia</div>
-                <button type="button" id="rettifica-famiglia" onclick="rettificaSaldo()" style="background: none; border: 1px solid rgba(0,0,0,0.15); padding: 3px 8px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; color: var(--color-text);">✏️ Rettifica</button>
-            </div>
-            <div id="finanze-saldo" class="finanze-saldo" style="color: #4a8f5e;">+ 2.101,24 €</div>
-            <div id="saldi-voci" hidden style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0"></div>
-            <div class="finanze-subtotals">
-                <span>Entrate: <b id="finanze-tot-entrate" style="color: #4a8f5e;">+ 2.101,24 €</b></span>
-                <span>Uscite: <b id="finanze-tot-uscite" style="color: #b54a4a;">- 0,00 €</b></span>
-            </div>
-        </div>
-
-        <div class="finanze-card" style="margin-bottom: 20px;">
-            <button type="button" id="finanze-verifica-btn" class="finanze-tipo-btn" style="width: 100%; background: var(--color-green);" onclick="confermaSaldoBanca()" disabled>✅ Il saldo coincide con la banca</button>
-            <p id="finanze-ultima-verifica" role="status" style="font-size: 0.85rem; line-height: 1.5; margin-top: 12px;">In attesa dei dati…</p>
-        </div>
 
         <section class="finanze-card" style="margin-bottom: 20px;" aria-labelledby="widget-title">
             <h3 id="widget-title" style="font-size: 1rem; margin: 0;">Collegamento MoneyManager</h3>
             <p id="widget-status" role="status" style="margin: 12px 0;">Caricamento collegamenti…</p>
             <details>
                 <summary style="cursor: pointer;">Configura collegamento e dettagli</summary>
-                <p style="margin: 12px 0;">In MoneyManager apri i dettagli del collegamento ChezNous e copia il codice. Incollalo qui per condividere i movimenti del conto Novelli-Racca.</p>
+                <p style="margin: 12px 0;">In MoneyManager apri i dettagli del collegamento ChezNous e copia il codice. Incollalo qui per condividere i movimenti del conto Cointestato.</p>
                 <label for="widget-code">Codice del telefono</label>
                 <input id="widget-code" class="finanze-input-field" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="128" placeholder="Incolla il codice da MoneyManager" style="width: 100%; margin: 8px 0;">
                 <button type="button" id="widget-link" class="finanze-tipo-btn" onclick="collegaWidget()">Collega telefono</button>
@@ -2030,7 +2020,7 @@
         function associaNovelli(rimuovi = false) {
             if (!personaleAndrea() || !personale || novBusy || editingFinanzeId) return;
             const id = campo('novelli-id').value.trim();
-            if (!rimuovi && !codiceValido(id)) return alert('Copia il codice completo da Novelli.');
+            if (!rimuovi && !codiceValido(id)) return alert('Copia il codice completo da Personale.');
             const key = chiavePersonale + '.telefono';
             if (rimuovi) localStorage.removeItem(key);
             else localStorage.setItem(key, id);
@@ -2085,7 +2075,7 @@
                         remoteId:r.id, attesa:r.attesa === true};
                 }).filter(Boolean);
                 campo('avviso-personale').textContent = novReady ?
-                    'Le modifiche sono incluse nel saldo subito. MoneyManager le riceve alla sincronizzazione successiva.' : novLegacy ? inLocale() : 'Aggiorna e sincronizza MoneyManager 0.9.7.';
+                    '' : novLegacy ? inLocale() : 'Aggiorna e sincronizza MoneyManager 0.9.7.';
                 status.textContent = !data ? 'In attesa del primo invio dal telefono.' :
                     (snap.metadata.fromCache ? 'Copia offline' : novReady ? 'Bidirezionale' : 'Solo ricezione · aggiorna MoneyManager alla 0.9.7') +
                     ' · ' + data.updatedAt.toDate().toLocaleString('it-IT') + ' · ' + data.rows.length + ' voci sul telefono' +
@@ -2144,7 +2134,7 @@
             ascoltaNovelli();
             campo('finanze-desc').value = campo('finanze-importo').value = '';
             setFinanzeTipo('spesa');
-            campo('nome-conto').textContent = personale ? 'Saldo personale' : 'Saldo famiglia';
+            campo('nome-conto').textContent = personale ? 'Saldo Personale' : 'Saldo Cointestato';
             campo('voce-label').hidden = campo('saldi-voci').hidden = !personale;
             campo('rettifica-famiglia').hidden = personale;
             campo('voce-personale').innerHTML = opzioniVoci('Conto');
@@ -2345,7 +2335,7 @@
                 document.getElementById('widget-status').textContent = enabled.length === 0
                     ? 'Nessun telefono collegato.'
                     : shared.length === enabled.length
-                        ? (enabled.length === 1 ? '1 telefono autorizzato' : enabled.length + ' telefoni autorizzati') + ' · Conto Novelli-Racca condiviso.'
+                        ? (enabled.length === 1 ? '1 telefono autorizzato' : enabled.length + ' telefoni autorizzati') + ' · Conto Cointestato condiviso.'
                         : 'Collegamento da aggiornare: inserisci di nuovo il codice nei dettagli.';
                 snapshot.docs.forEach(doc => {
                     const row = document.createElement('p');
@@ -2374,35 +2364,24 @@
         }
 
         function renderVerificaSaldo() {
-            const button = document.getElementById('finanze-verifica-btn');
-            const status = document.getElementById('finanze-ultima-verifica');
-            if (personale) {
-                button.textContent = '✅ Conferma il saldo personale';
-                button.disabled = false;
-                const verifica = leggiPersonale().verifica;
-                status.textContent = verifica ? 'Ultima verifica: ' + new Date(verifica.data).toLocaleString('it-IT')
-                    + ' · ' + (verifica.saldo / 100).toLocaleString('it-IT', {style:'currency', currency:'EUR'})
-                    + (verifica.saldo !== saldoInCentesimi(tuttiMovimentiFinanze()) ? ' · Saldo cambiato' : '') : 'Nessuna verifica registrata.';
+            const button = campo('finanze-verifica-btn');
+            const status = campo('finanze-ultima-verifica');
+            button.disabled = personale ? !!novRef && !novReady && !novLegacy :
+                !finanzeCaricate || !widgetCaricati || !finanzeMigrate || migrazioneFinanzeInCorso || verificaInCorso;
+            const verifica = personale ? leggiPersonale().verifica : finanzeVerifica;
+            if (!personale && verificaInCorso) {
+                status.textContent = 'Salvataggio verifica…';
                 return;
             }
-            button.disabled = !finanzeCaricate || !widgetCaricati || !finanzeMigrate || migrazioneFinanzeInCorso || verificaInCorso;
-            button.textContent = verificaInCorso ? 'Salvataggio verifica…' : '✅ Il saldo coincide con la banca';
-            const verifica = verificaSaldoInAttesa || finanzeVerifica;
-            const date = verifica?.data?.toDate?.();
-            if (!date) {
-                status.textContent = finanzeCaricate
-                    ? 'Nessuna verifica registrata. Premi il tasto dopo aver confrontato il saldo con l’app della banca.'
-                    : 'In attesa dei dati…';
+            const data = personale ? new Date(verifica?.data) : verifica?.data?.toDate?.();
+            const centesimi = personale ? verifica?.saldo : verifica?.saldoCentesimi;
+            if (!Number.isFinite(data?.getTime()) || !Number.isSafeInteger(centesimi)) {
+                status.textContent = 'Nessuna verifica registrata.';
                 return;
             }
-            const saldo = (verifica.saldoCentesimi / 100).toLocaleString('it-IT', { style: 'currency', currency: 'EUR', useGrouping: true });
-            status.textContent = 'Ultima verifica: ' + date.toLocaleString('it-IT', {
-                day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
-            }) + ' · Saldo confermato: ' + saldo + '.';
-            if (verificaSaldoInAttesa) status.textContent += ' Salvataggio in corso…';
-            if (saldoInCentesimi(tuttiMovimentiFinanze()) !== verifica.saldoCentesimi) {
-                status.textContent += ' Il saldo è cambiato dopo quella verifica.';
-            }
+            const giorno = data.toLocaleDateString('it-IT', {day:'2-digit', month:'2-digit', timeZone:'Europe/Rome'});
+            const saldo = (centesimi / 100).toLocaleString('it-IT', {minimumFractionDigits:2, maximumFractionDigits:2, useGrouping:true});
+            status.textContent = `Al ${giorno} verificati ${saldo} €`;
         }
 
         async function confermaSaldoBanca() {
@@ -2538,25 +2517,15 @@
             try { movimenti = tuttiMovimentiFinanze(); }
             catch {
                 campo('saldi-voci').innerHTML = '';
-                for (const id of ['finanze-saldo','finanze-tot-entrate','finanze-tot-uscite','finanze-ultima-verifica']) campo(id).textContent = '—';
+                for (const id of ['finanze-saldo','finanze-ultima-verifica']) campo(id).textContent = '—';
                 campo('finanze-verifica-btn').disabled = true;
                 campo('finanze-lista').textContent = 'Archivio personale non disponibile in questo browser.';
                 return;
             }
             const saldoEl = document.getElementById('finanze-saldo');
-            const entrateEl = document.getElementById('finanze-tot-entrate');
-            const usciteEl = document.getElementById('finanze-tot-uscite');
             const listaEl = document.getElementById('finanze-lista');
 
             if (!saldoEl || !listaEl) return;
-
-            let totEntrate = 0;
-            let totUscite = 0;
-            (movimenti || []).forEach(m => {
-                if (!inclusoNeiFlussi(m)) return;
-                if (m.tipo === 'accredito') totEntrate += m.importo;
-                else if (m.tipo === 'spesa') totUscite += m.importo;
-            });
 
             const locali = personale && novReady ? localiVisibili(leggiPersonale()).length : 0;
             campo('novelli-importa').hidden = !locali;
@@ -2572,9 +2541,6 @@
 
             saldoEl.textContent = (saldo >= 0 ? '+ ' : '- ') + Math.abs(saldo).toLocaleString('it-IT', { useGrouping: true, minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
             saldoEl.style.color = saldo >= 0 ? '#4a8f5e' : '#b54a4a';
-
-            entrateEl.textContent = '+ ' + totEntrate.toLocaleString('it-IT', { useGrouping: true, minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
-            usciteEl.textContent = '- ' + totUscite.toLocaleString('it-IT', { useGrouping: true, minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 
             if (editingFinanzeId) return;
             if (!movimenti || !movimenti.some(m => !m.apertura)) {
