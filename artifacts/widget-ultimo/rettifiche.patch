@@ -1,0 +1,40 @@
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -12,8 +12,8 @@
+         applicationId = "it.andreanovelli.moneymanager"
+         minSdk = 31
+         targetSdk = 36
+-        versionCode = 27
+-        versionName = "0.9.7"
++        versionCode = 28
++        versionName = "0.9.8"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+     }
+     buildFeatures { compose = true }
+--- a/app/src/main/java/it/andreanovelli/moneymanager/Data.kt
++++ b/app/src/main/java/it/andreanovelli/moneymanager/Data.kt
+@@ -159,8 +159,12 @@
+     val balance: Long get() = income + expenses
+ }
+ 
++private val balanceAdjustment = Regex("""(?:\[(?:Conto|Satispay|Revolut|Contanti)\]\s+)?Rettifica saldo""", RegexOption.IGNORE_CASE)
++
++internal fun Movement.countsInTotals() = !opening && !deleted && !balanceAdjustment.matches(note.trim())
++
+ fun monthlyTotals(rows: List<Movement>, account: Int, month: YearMonth = YearMonth.now()): MonthlyTotals {
+-    val movements = rows.filter { it.account == account && !it.opening && !it.deleted &&
++    val movements = rows.filter { it.account == account && it.countsInTotals() &&
+         YearMonth.from(LocalDate.parse(it.date)) == month }
+     return MonthlyTotals(movements.filter { it.cents > 0 }.sumOf { it.cents },
+         movements.filter { it.cents < 0 }.sumOf { it.cents })
+--- a/app/src/main/java/it/andreanovelli/moneymanager/MonthlyTrend.kt
++++ b/app/src/main/java/it/andreanovelli/moneymanager/MonthlyTrend.kt
+@@ -15,7 +15,7 @@
+     val month = YearMonth.from(today)
+     val dailyChanges = LongArray(month.lengthOfMonth() + 1)
+     val lastDay = today.dayOfMonth
+-    rows.filter { it.account == account && !it.opening && !it.deleted }.forEach { row ->
++    rows.filter { it.account == account && it.countsInTotals() }.forEach { row ->
+         val date = LocalDate.parse(row.date)
+         if (YearMonth.from(date) == month && !date.isAfter(today)) {
+             dailyChanges[date.dayOfMonth] += row.cents
