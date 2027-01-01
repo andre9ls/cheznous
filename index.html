@@ -1858,7 +1858,7 @@
                     <div>Uscite totali<strong>${euro(uscite)}</strong></div>
                     <div>Saldo<strong>${netto(saldoInCentesimi(movimenti))}</strong></div>
                 </div>
-                <p>Il riepilogo comprende solo i movimenti che incidono sul saldo.</p>
+                <p>Le rettifiche aggiornano il saldo e sono escluse da entrate e uscite.</p>
                 <div class="stats-table-wrap">
                     <table class="stats-table">
                         <caption>Andamento mensile</caption>
@@ -2500,6 +2500,15 @@
             await scriviFinanza(id, {active: false, cents: 0, date: '', note: ''}, m.revision);
         }
 
+        // La descrizione è conservata anche dalle versioni precedenti del widget.
+        function rettificaDiSaldo(m) {
+            return /^(?:\[(?:Conto|Satispay|Revolut|Contanti)\]\s+)?Rettifica saldo$/i.test((m.desc || '').trim());
+        }
+
+        function inclusoNeiFlussi(m) {
+            return !m.apertura && m.tipo !== 'fuori' && !rettificaDiSaldo(m);
+        }
+
         function raggruppaMovimentiPerMese(movimenti) {
             const gruppi = new Map();
             (movimenti || []).forEach(m => {
@@ -2515,7 +2524,7 @@
                     accrediti: 0, addebiti: 0, movimenti: []
                 });
                 const gruppo = gruppi.get(key);
-                if (m.tipo !== 'fuori') gruppo[m.tipo === 'accredito' ? 'accrediti' : 'addebiti'] += Math.round(Number(m.importo) * 100);
+                if (inclusoNeiFlussi(m)) gruppo[m.tipo === 'accredito' ? 'accrediti' : 'addebiti'] += Math.round(Number(m.importo) * 100);
                 gruppo.movimenti.push({ movimento: m, ordine: valid ? date.getTime() : 0 });
             });
             return [...gruppi.values()].sort((a, b) => b.key.localeCompare(a.key)).map(gruppo => ({
@@ -2544,7 +2553,7 @@
             let totEntrate = 0;
             let totUscite = 0;
             (movimenti || []).forEach(m => {
-                if (m.apertura) return;
+                if (!inclusoNeiFlussi(m)) return;
                 if (m.tipo === 'accredito') totEntrate += m.importo;
                 else if (m.tipo === 'spesa') totUscite += m.importo;
             });
@@ -2585,13 +2594,14 @@
                     ${gruppo.movimenti.map(m => {
                 const isAcc = m.tipo === 'accredito';
                 const fuori = m.tipo === 'fuori';
-                const col = fuori ? '#65518b' : isAcc ? '#4a8f5e' : '#b54a4a';
+                const col = fuori || rettificaDiSaldo(m) ? '#65518b' : isAcc ? '#4a8f5e' : '#b54a4a';
                 const sgn = fuori ? '' : isAcc ? '+' : '-';
                 const impFmt = m.importo.toLocaleString('it-IT', { useGrouping: true, minimumFractionDigits: 2, maximumFractionDigits: 2 });
                 return `
                     <div class="finanze-item" id="row-${m.id}">
                         <div style="display: flex; flex-direction: column; flex: 1;">
                             <span style="font-weight: 600;">${escapeHTML(m.desc)}</span>
+                            ${rettificaDiSaldo(m) && !fuori ? '<small>Solo saldo</small>' : ''}
                             ${fuori ? '<small style="color:#65518b">Fuori conto</small>' : ''}
                             <span style="font-size: 0.75rem; opacity: 0.65;">${personale ? voceValida(m.voce) + ' · ' : ''}${escapeHTML(m.data)}${orarioInserimento(m)}${m.attesa ? ' · In attesa' : m.personaleWidget ? ' · MoneyManager' : personale ? ' · Locale' : m.widget ? ' · Dal widget' : ''}</span>
                         </div>
