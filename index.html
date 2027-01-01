@@ -527,6 +527,8 @@
             padding-bottom: 8px;
             background: var(--color-bg);
         }
+        #finanze-modal [aria-pressed="true"] { background:var(--color-green); color:white; }
+        #finanze-modal [hidden] { display:none !important; }
         #finanze-modal > .panel-header { position: static; }
         .panel-header > h2 { flex: 1; margin: 0 !important; padding-left: 56px; }
         .panel-home {
@@ -788,7 +790,7 @@
             <button type="button" class="panel-home" aria-label="Torna alla homepage" title="Torna alla homepage" onclick="this.closest('dialog').close()">X</button>
         </div>
         <details id="finanze-stats">
-            <summary>💶 Finanze</summary>
+            <summary>💶 Finanze famiglia</summary>
             <div id="finanze-stats-content"></div>
         </details>
         <details id="piante-stats">
@@ -1054,10 +1056,15 @@
             <button type="button" class="panel-home" aria-label="Torna alla homepage" title="Torna alla homepage" onclick="this.closest('dialog').close()">X</button>
         </div>
 
+        <div class="finanze-tipo-toggle" role="group" aria-label="Conto" style="margin-bottom:16px">
+            <button class="finanze-tipo-btn" aria-pressed="true" onclick="scegliConto(false)">Famiglia</button>
+            <button class="finanze-tipo-btn" aria-pressed="false" onclick="scegliConto(true)">Personale</button>
+        </div>
+        <p id="avviso-personale" hidden style="margin-bottom:16px;font-size:.9rem">Dati salvati solo in questo browser. Se cancelli i dati del sito perderai lo storico personale.</p>
         <!-- Card Saldo -->
         <div class="finanze-card">
             <div style="display: flex; justify-content: space-between; align-items: center;">
-                <div style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; opacity: 0.75;">Saldo Conto</div>
+                <div style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; opacity: 0.75;" id="nome-conto">Saldo famiglia</div>
                 <button type="button" onclick="rettificaSaldo()" style="background: none; border: 1px solid rgba(0,0,0,0.15); padding: 3px 8px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; color: var(--color-text);">✏️ Rettifica</button>
             </div>
             <div id="finanze-saldo" class="finanze-saldo" style="color: #4a8f5e;">+ 2.101,24 €</div>
@@ -1817,7 +1824,7 @@
                 content.textContent = 'In attesa della sincronizzazione delle finanze…';
                 return;
             }
-            const movimenti = tuttiMovimentiFinanze().filter(m => m.tipo !== 'fuori');
+            const movimenti = movimentiFamiglia().filter(m => m.tipo !== 'fuori');
             if (!movimenti.length) {
                 content.textContent = 'Nessun movimento incluso nel saldo.';
                 return;
@@ -1907,7 +1914,58 @@
         const widgetFeed = db.collection('widgetMovements');
         const widgetDevices = db.collection('widgetDevices');
         const widgetState = db.collection('widgetState').doc('finanze');
-        const tuttiMovimentiFinanze = () => [...finanzeMovimenti, ...widgetMovimenti];
+        const movimentiFamiglia = () => [...finanzeMovimenti, ...widgetMovimenti];
+        let personale = false;
+        let chiavePersonale = null;
+        const campo = id => document.getElementById(id);
+
+        function leggiPersonale() {
+            if (!chiavePersonale) throw new Error('Accesso richiesto');
+            const dati = JSON.parse(localStorage.getItem(chiavePersonale) ?? '{"righe":{}}');
+            if (!dati.righe || typeof dati.righe !== 'object' || Array.isArray(dati.righe)) throw new Error('Archivio non valido');
+            return dati;
+        }
+
+        function righePersonali(dati) {
+            return Object.entries(dati.righe)
+                .filter(([id]) => /^web_[a-f0-9-]{36}$/.test(id))
+                .map(([id, riga]) => movimentoWidget({id, data: () => riga})).filter(Boolean);
+        }
+
+        const tuttiMovimentiFinanze = () => personale ? righePersonali(leggiPersonale()) : movimentiFamiglia();
+
+        function aggiornaPersonale(modifica) {
+            try {
+                const dati = leggiPersonale();
+                modifica(dati);
+                localStorage.setItem(chiavePersonale, JSON.stringify(dati));
+                renderFinanzeUI();
+                return true;
+            } catch (e) {
+                alert(e.message === 'conflitto-finanze' ? 'Movimento cambiato in un’altra scheda. Riapri la modifica.' : 'Salvataggio personale non riuscito. Controlla lo spazio e i permessi del browser.');
+                return false;
+            }
+        }
+
+        function scegliConto(privato, reset = false) {
+            if (!reset && (privato === personale || verificaInCorso || document.querySelector('.finanze-form button.modal-btn').disabled)) return;
+            if (!reset && (editingFinanzeId || campo('finanze-desc').value || campo('finanze-importo').value)
+                && !confirm('Cambiare conto e scartare le modifiche non salvate?')) return;
+            personale = privato;
+            campo('finanze-desc').value = campo('finanze-importo').value = '';
+            setFinanzeTipo('spesa');
+            campo('nome-conto').textContent = personale ? 'Saldo personale' : 'Saldo famiglia';
+            campo('avviso-personale').hidden = !personale;
+            campo('widget-title').closest('section').hidden = personale;
+            campo('note_finanze').parentElement.hidden = personale;
+            document.querySelectorAll('#finanze-modal [aria-pressed]').forEach((btn, i) =>
+                btn.setAttribute('aria-pressed', String(i === Number(personale))));
+            annullaEditFinanza();
+        }
+
+        window.addEventListener('storage', e => {
+            if (personale && (!e.key || e.key === chiavePersonale)) renderFinanzeUI();
+        });
         const escapeHTML = value => String(value).replace(/[&<>"']/g, c => ({
             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
         }[c]));
@@ -1987,12 +2045,16 @@
                 setSyncStatus('❌ Allineamento storico non riuscito. Ricarica la pagina per riprovare.');
             } finally {
                 migrazioneFinanzeInCorso = false;
-                renderFinanzeUI(finanzeMovimenti);
+                renderFinanzeUI();
                 if (document.getElementById('stats-modal').open) renderStatsFinanze();
             }
         }
 
         function finanzePronte() {
+            if (personale) {
+                try { leggiPersonale(); return true; }
+                catch { alert('Archivio personale non disponibile in questo browser.'); return false; }
+            }
             if (finanzeMigrate && widgetCaricati && !migrazioneFinanzeInCorso) return true;
             alert('Attendi il caricamento delle finanze condivise e verifica la connessione.');
             return false;
@@ -2000,6 +2062,12 @@
 
         async function scriviFinanza(id, changes, expectedRevision = null) {
             if (!finanzePronte()) return false;
+            if (personale) return aggiornaPersonale(dati => {
+                const old = dati.righe[id];
+                if (expectedRevision !== null && old?.revision !== expectedRevision) throw new Error('conflitto-finanze');
+                if (!changes.active) delete dati.righe[id];
+                else dati.righe[id] = {...changes, uid:'web', createdAt:old?.createdAt ?? Date.now(), revision:(old?.revision ?? -1) + 1};
+            });
             const insertedAt = Date.now();
             try {
                 await db.runTransaction(async transaction => {
@@ -2057,7 +2125,7 @@
             const stopFeed = widgetFeed.onSnapshot({ includeMetadataChanges: true }, snapshot => {
                 widgetMovimenti = snapshot.docs.map(movimentoWidget).filter(Boolean);
                 widgetCaricati = !snapshot.metadata.fromCache;
-                renderFinanzeUI(finanzeMovimenti);
+                renderFinanzeUI();
                 if (document.getElementById('stats-modal').open) renderStatsFinanze();
             }, error => {
                 widgetCaricati = false;
@@ -2088,7 +2156,7 @@
                     container.append(row);
                 });
             }, error => { console.error(error); document.getElementById('widget-status').textContent = 'Configurazione collegamento widget da completare.'; });
-            return () => { stopFeed(); stopDevices(); widgetMovimenti = []; widgetCaricati = false; renderFinanzeUI(finanzeMovimenti); };
+            return () => { stopFeed(); stopDevices(); widgetMovimenti = []; widgetCaricati = false; renderFinanzeUI(); };
         }
 
         let currentFinanzeTipo = 'spesa';
@@ -2105,6 +2173,15 @@
         function renderVerificaSaldo() {
             const button = document.getElementById('finanze-verifica-btn');
             const status = document.getElementById('finanze-ultima-verifica');
+            if (personale) {
+                button.textContent = '✅ Il saldo coincide con la banca';
+                button.disabled = false;
+                const verifica = leggiPersonale().verifica;
+                status.textContent = verifica ? 'Ultima verifica: ' + new Date(verifica.data).toLocaleString('it-IT')
+                    + ' · ' + (verifica.saldo / 100).toLocaleString('it-IT', {style:'currency', currency:'EUR'})
+                    + (verifica.saldo !== saldoInCentesimi(tuttiMovimentiFinanze()) ? ' · Saldo cambiato' : '') : 'Nessuna verifica registrata.';
+                return;
+            }
             button.disabled = !finanzeCaricate || !widgetCaricati || !finanzeMigrate || migrazioneFinanzeInCorso || verificaInCorso;
             button.textContent = verificaInCorso ? 'Salvataggio verifica…' : '✅ Il saldo coincide con la banca';
             const verifica = verificaSaldoInAttesa || finanzeVerifica;
@@ -2126,6 +2203,9 @@
         }
 
         async function confermaSaldoBanca() {
+            if (personale) return aggiornaPersonale(dati => {
+                dati.verifica = {data: Date.now(), saldo: saldoInCentesimi(righePersonali(dati))};
+            });
             if (!finanzeCaricate || !widgetCaricati || verificaInCorso) return;
             const saldoConfermato = saldoInCentesimi(tuttiMovimentiFinanze());
             verificaInCorso = true;
@@ -2210,7 +2290,7 @@
         }
 
         async function eliminaTransazione(id) {
-            if (!finanzePronte() || !confirm('Eliminare questo movimento anche dagli altri dispositivi collegati?')) return;
+            if (!finanzePronte() || !confirm(personale ? 'Eliminare questo movimento personale?' : 'Eliminare questo movimento anche dagli altri dispositivi collegati?')) return;
             const m = tuttiMovimentiFinanze().find(x => x.id === id);
             if (!m) return;
             await scriviFinanza(id, {active: false, cents: 0, date: '', note: ''}, m.revision);
@@ -2240,9 +2320,15 @@
             }));
         }
 
-        function renderFinanzeUI(movimenti) {
-            if (migrazioneFinanzeInCorso) return;
-            movimenti = [...(movimenti || []), ...widgetMovimenti];
+        function renderFinanzeUI() {
+            let movimenti;
+            try { movimenti = tuttiMovimentiFinanze(); }
+            catch {
+                for (const id of ['finanze-saldo','finanze-tot-entrate','finanze-tot-uscite','finanze-ultima-verifica']) campo(id).textContent = '—';
+                campo('finanze-verifica-btn').disabled = true;
+                campo('finanze-lista').textContent = 'Archivio personale non disponibile in questo browser.';
+                return;
+            }
             const saldoEl = document.getElementById('finanze-saldo');
             const entrateEl = document.getElementById('finanze-tot-entrate');
             const usciteEl = document.getElementById('finanze-tot-uscite');
@@ -2355,7 +2441,7 @@
         function annullaEditFinanza() {
             editingFinanzeId = null;
             editingFinanzeRevision = null;
-            renderFinanzeUI(finanzeMovimenti);
+            renderFinanzeUI();
         }
 
         function rettificaSaldo() {
@@ -2435,7 +2521,7 @@
             finanzeMigrate = data?.finanze_migrate === true;
             finanzeMovimenti = finanzeMigrate ? [] : (Array.isArray(data?.finanze_movimenti) ? data.finanze_movimenti : []);
             if (!finanzeMigrate) migraFinanze();
-            renderFinanzeUI(finanzeMovimenti);
+            renderFinanzeUI();
             if (document.getElementById('stats-modal').open) renderStats();
             // Aggiorna conteggi nei risultati di ricerca se visibili
             const cercaEl = document.getElementById('cerca-input');
@@ -3009,6 +3095,8 @@
             catch (err) { setSyncStatus('❌ Impossibile uscire. Riprova.'); }
         }
         auth.onAuthStateChanged(user => {
+            chiavePersonale = null;
+            scegliConto(false, true);
             if (interrompiAscolto) { interrompiAscolto(); interrompiAscolto = null; }
             if (interrompiWidget) { interrompiWidget(); interrompiWidget = null; }
             document.getElementById('account-bar').hidden = !user;
@@ -3018,6 +3106,7 @@
                 return;
             }
             document.getElementById('auth-gate').hidden = true;
+            chiavePersonale = 'chez.finanze.' + user.uid;
             interrompiAscolto = ascoltaDati();
             interrompiWidget = ascoltaWidget();
         }, err => { console.error(err); mostraAccesso('Impossibile verificare l’accesso. Ricarica la pagina.'); });
