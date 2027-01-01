@@ -702,8 +702,10 @@
         #ricette-lista h3 { margin: 14px 0 6px; font-size: 1rem; }
         #ricette-lista ul { padding-left: 22px; }
         #ricette-lista p { white-space: pre-wrap; margin: 0; }
-        #ricetta-form label { display: block; font-weight: 600; margin-bottom: 12px; }
-        #ricetta-form .free-text-input { margin-top: 6px; min-height: 44px; font-weight: 400; }
+        #cene-lista article { margin-top: 16px; overflow-wrap: anywhere; }
+        #cene-lista .menu-cena { white-space: pre-wrap; }
+        #cena-form label, #ricetta-form label { display: block; font-weight: 600; margin-bottom: 12px; }
+        #cena-form .free-text-input, #ricetta-form .free-text-input { margin-top: 6px; min-height: 44px; font-weight: 400; }
     </style>
 </head>
 <body>
@@ -740,7 +742,7 @@
             <button class="nav-btn" onclick="apriFarmaci()">💊 Farmaci</button>
             <button class="nav-btn" onclick="apriVarie()">🛠️ Varie</button>
 
-            <button class="nav-btn">🍽️ Cene</button>
+            <button class="nav-btn" onclick="apriCene()">🍽️ Cene</button>
             <button class="nav-btn" onclick="apriPiante()">🪴 Piante</button>
             <button class="nav-btn" onclick="apriStats()">📊 Stats</button>
         </div>
@@ -1142,6 +1144,37 @@
     </dialog>
 
     <!-- MODAL SPESA -->
+    <dialog id="cene-modal" class="stats-dialog" aria-labelledby="cene-title">
+        <div class="panel-header">
+            <h2 id="cene-title">🍽️ Cene</h2>
+            <button type="button" class="panel-home" aria-label="Torna alla homepage" onclick="this.closest('dialog').close()">X</button>
+        </div>
+        <div id="cene-storico">
+            <div class="ricette-azioni"><button onclick="modificaCena()">＋ Nuova occasione</button></div>
+            <div id="cene-lista"></div>
+        </div>
+        <form id="cena-form" hidden>
+            <label>Data<input class="free-text-input" type="date" name="giorno" required></label>
+            <label>Invitati (<output id="cena-numero">0</output>)
+                <textarea class="free-text-input" name="ospiti" placeholder="Un nome per riga o separati da virgole" required></textarea>
+            </label>
+            <label>Cosa abbiamo mangiato
+                <textarea class="free-text-input" name="piatti" rows="5" required></textarea>
+            </label>
+            <div class="ricette-azioni"><button>Salva</button><button type="button" onclick="mostraCene()">Annulla</button></div>
+        </form>
+        <p id="cene-esito" role="status"></p>
+        <template id="cena-scheda">
+            <article class="spesa-card">
+                <h3></h3>
+                <p></p>
+                <strong>Menù</strong>
+                <div class="menu-cena"></div>
+                <div class="ricette-azioni"><button>Modifica</button><button>Elimina</button></div>
+            </article>
+        </template>
+    </dialog>
+
     <dialog id="ricette-modal" class="stats-dialog" aria-labelledby="ricette-title">
         <div class="panel-header">
             <h2 id="ricette-title">📖 Ricette</h2>
@@ -2374,6 +2407,8 @@
         function updateUI(data) {
             farmaci = data?.farmaci || {};
             if (document.getElementById('farmaci-modal').open) renderFarmaci();
+            cene = data?.cene || {};
+            if (document.getElementById('cene-modal').open) renderCene();
             ricette = data?.ricette || {};
             if (document.getElementById('ricette-modal').open) renderRicette();
             pianteModifiche = data?.piante || {};
@@ -2619,6 +2654,91 @@
 
         function apriBevande() {
             apriPannello('bevande-modal');
+        }
+
+        let cene = {};
+        const cenaForm = document.getElementById('cena-form');
+        const storicoCene = document.getElementById('cene-storico');
+        const esitoCene = document.getElementById('cene-esito');
+        const campiCena = cenaForm.elements;
+        const nomiCena = () => campiCena.ospiti.value.split(/[,;\n]/).map(nome => nome.trim()).filter(Boolean);
+
+        function apriCene() {
+            mostraCene();
+            apriPannello('cene-modal');
+        }
+
+        function mostraCene() {
+            cenaForm.hidden = true;
+            storicoCene.hidden = false;
+            esitoCene.textContent = '';
+            renderCene();
+        }
+
+        function contaInvitati() {
+            document.getElementById('cena-numero').value = nomiCena().length;
+        }
+        campiCena.ospiti.addEventListener('input', contaInvitati);
+
+        function modificaCena(id) {
+            const cena = cene[id];
+            cenaForm.dataset.id = id || crypto.randomUUID();
+            const oggi = new Date();
+            oggi.setMinutes(oggi.getMinutes() - oggi.getTimezoneOffset());
+            campiCena.giorno.value = cena?.giorno || oggi.toISOString().slice(0, 10);
+            campiCena.ospiti.value = cena?.ospiti.join('\n') || '';
+            campiCena.piatti.value = cena?.piatti || '';
+            contaInvitati();
+            esitoCene.textContent = '';
+            storicoCene.hidden = true;
+            cenaForm.hidden = false;
+            campiCena.giorno.focus();
+        }
+
+        cenaForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            const cena = { giorno: campiCena.giorno.value, ospiti: nomiCena(), piatti: campiCena.piatti.value.trim() };
+            if (!cena.ospiti.length || !cena.piatti) {
+                esitoCene.textContent = 'Inserisci almeno un invitato e il menù.';
+                return;
+            }
+            const salva = cenaForm.querySelector('button');
+            salva.disabled = true;
+            esitoCene.textContent = 'Salvataggio…';
+            try {
+                await docRef.set({ cene: { [cenaForm.dataset.id]: cena } }, { merge: true });
+                mostraCene();
+            } catch {
+                esitoCene.textContent = 'Salvataggio non riuscito. Riprova.';
+            } finally {
+                salva.disabled = false;
+            }
+        });
+
+        function renderCene() {
+            const lista = document.getElementById('cene-lista');
+            const eventi = Object.entries(cene).sort(([, a], [, b]) => b.giorno.localeCompare(a.giorno));
+            lista.replaceChildren();
+            if (!eventi.length) lista.append('Nessuna occasione registrata.');
+            for (const [id, cena] of eventi) {
+                const scheda = document.getElementById('cena-scheda').content.cloneNode(true);
+                const data = new Date(cena.giorno + 'T12:00:00').toLocaleDateString('it-IT', { dateStyle: 'long' });
+                scheda.querySelector('h3').textContent = data;
+                const n = cena.ospiti.length;
+                scheda.querySelector('p').textContent = (n === 1 ? '1 invitato' : n + ' invitati') + ' · ' + cena.ospiti.join(', ');
+                scheda.querySelector('.menu-cena').textContent = cena.piatti;
+                const [modifica, elimina] = scheda.querySelectorAll('button');
+                modifica.onclick = () => modificaCena(id);
+                elimina.onclick = async () => {
+                    if (!confirm('Eliminare l’occasione del ' + data + '?')) return;
+                    try {
+                        await docRef.update({ ['cene.' + id]: firebase.firestore.FieldValue.delete() });
+                    } catch {
+                        esitoCene.textContent = 'Eliminazione non riuscita. Riprova.';
+                    }
+                };
+                lista.append(scheda);
+            }
         }
 
         let ricette = {};
