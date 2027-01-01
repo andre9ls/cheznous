@@ -1075,9 +1075,10 @@
         <div class="finanze-card">
             <div style="display: flex; justify-content: space-between; align-items: center;">
                 <div style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; opacity: 0.75;" id="nome-conto">Saldo famiglia</div>
-                <button type="button" onclick="rettificaSaldo()" style="background: none; border: 1px solid rgba(0,0,0,0.15); padding: 3px 8px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; color: var(--color-text);">✏️ Rettifica</button>
+                <button type="button" id="rettifica-famiglia" onclick="rettificaSaldo()" style="background: none; border: 1px solid rgba(0,0,0,0.15); padding: 3px 8px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; color: var(--color-text);">✏️ Rettifica</button>
             </div>
             <div id="finanze-saldo" class="finanze-saldo" style="color: #4a8f5e;">+ 2.101,24 €</div>
+            <div id="saldi-voci" hidden style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0"></div>
             <div class="finanze-subtotals">
                 <span>Entrate: <b id="finanze-tot-entrate" style="color: #4a8f5e;">+ 2.101,24 €</b></span>
                 <span>Uscite: <b id="finanze-tot-uscite" style="color: #b54a4a;">- 0,00 €</b></span>
@@ -1107,6 +1108,9 @@
         <!-- Form Inserimento Spesa / Accredito -->
 
         <div class="finanze-form">
+            <label id="voce-label" hidden>Voce del saldo
+                <select class="finanze-input-field" id="voce-personale" style="width:100%;margin:6px 0"></select>
+            </label>
             <div class="finanze-tipo-toggle">
                 <button type="button" id="btn-tipo-spesa" class="finanze-tipo-btn active spesa" onclick="setFinanzeTipo('spesa')">🔴 Spesa (-)</button>
                 <button type="button" id="btn-tipo-accredito" class="finanze-tipo-btn" onclick="setFinanzeTipo('accredito')">🟢 Accredito (+)</button>
@@ -1930,6 +1934,13 @@
         const campo = id => document.getElementById(id);
 
         let stopNovelli = null;
+        const vociSaldo = ['Conto', 'Satispay', 'Revolut', 'Contanti'];
+        const voceValida = voce => vociSaldo.includes(voce) ? voce : 'Conto';
+        const opzioniVoci = scelta => vociSaldo.map(v =>
+            `<option ${v === scelta ? 'selected' : ''}>${v}</option>`).join('');
+        function saldoVoce(movimenti, voce) {
+            return saldoInCentesimi(movimenti.filter(m => voceValida(m.voce) === voce));
+        }
         let novelli = [];
         const personaleAndrea = () => auth.currentUser?.email === 'andrea.novelli.to.94@gmail.com';
         const codiceValido = id => /^[A-Za-z0-9_-]{20,128}$/.test(id);
@@ -1967,7 +1978,10 @@
                 novelli = (data?.rows || []).filter(r => r && typeof r.note === 'string' &&
                     typeof r.date === 'string' && Number.isSafeInteger(r.createdAt)).map((r,i) => {
                     const m = movimentoWidget({id:'novelli_' + i, data:()=>({...r, active:true, uid:'android', note:r.opening ? 'Saldo iniziale' : r.note})});
-                    return m && {...m, personaleWidget:true, apertura:r.opening === true};
+                    if (!m) return null;
+                    const tag = !r.opening && /^\[(Conto|Satispay|Revolut|Contanti)\](?: |$)/.exec(r.note);
+                    if (tag) m.desc = r.note.slice(tag[0].length) || (r.cents < 0 ? 'Spesa' : 'Accredito');
+                    return {...m, voce:tag ? tag[1] : 'Conto', personaleWidget:true, apertura:r.opening === true};
                 }).filter(Boolean);
                 status.textContent = !data ? 'In attesa del primo invio dal telefono.' :
                     (snap.metadata.fromCache ? 'Copia offline' : 'Ultima modifica') + ' · ' +
@@ -1990,7 +2004,10 @@
         function righePersonali(dati) {
             return Object.entries(dati.righe)
                 .filter(([id]) => /^web_[a-f0-9-]{36}$/.test(id))
-                .map(([id, riga]) => movimentoWidget({id, data: () => riga})).filter(Boolean);
+                .map(([id, riga]) => {
+                    const m = movimentoWidget({id, data: () => riga});
+                    return m && {...m, voce:voceValida(riga.voce)};
+                }).filter(Boolean);
         }
 
         const tuttiMovimentiFinanze = () => personale ? [...righePersonali(leggiPersonale()), ...novelli] : movimentiFamiglia();
@@ -2017,6 +2034,9 @@
             campo('finanze-desc').value = campo('finanze-importo').value = '';
             setFinanzeTipo('spesa');
             campo('nome-conto').textContent = personale ? 'Saldo personale' : 'Saldo famiglia';
+            campo('voce-label').hidden = campo('saldi-voci').hidden = !personale;
+            campo('rettifica-famiglia').hidden = personale;
+            campo('voce-personale').innerHTML = opzioniVoci('Conto');
             campo('avviso-personale').hidden = !personale;
             campo('widget-title').closest('section').hidden = personale;
             campo('note_finanze').parentElement.hidden = personale;
@@ -2236,7 +2256,7 @@
             const button = document.getElementById('finanze-verifica-btn');
             const status = document.getElementById('finanze-ultima-verifica');
             if (personale) {
-                button.textContent = '✅ Il saldo coincide con la banca';
+                button.textContent = '✅ Conferma il saldo personale';
                 button.disabled = false;
                 const verifica = leggiPersonale().verifica;
                 status.textContent = verifica ? 'Ultima verifica: ' + new Date(verifica.data).toLocaleString('it-IT')
@@ -2344,6 +2364,7 @@
                 const fuori = document.getElementById('fuori-conto');
                 const tipo = currentFinanzeTipo === 'spesa' && fuori.checked ? 'fuori' : currentFinanzeTipo;
                 const valori = valoriMovimento(tipo, cents, descEl.value.trim() || (tipo === 'accredito' ? 'Accredito' : 'Spesa'));
+                if (personale && valori) valori.voce = voceValida(campo('voce-personale').value);
                 if (valori && await scriviFinanza('web_' + crypto.randomUUID(), {active: true, date, ...valori})) {
                     fuori.checked = false;
                     descEl.value = ''; impEl.value = '';
@@ -2386,6 +2407,7 @@
             let movimenti;
             try { movimenti = tuttiMovimentiFinanze(); }
             catch {
+                campo('saldi-voci').innerHTML = '';
                 for (const id of ['finanze-saldo','finanze-tot-entrate','finanze-tot-uscite','finanze-ultima-verifica']) campo(id).textContent = '—';
                 campo('finanze-verifica-btn').disabled = true;
                 campo('finanze-lista').textContent = 'Archivio personale non disponibile in questo browser.';
@@ -2406,6 +2428,12 @@
                 else if (m.tipo === 'spesa') totUscite += m.importo;
             });
 
+            campo('saldi-voci').innerHTML = personale ? vociSaldo.map(v => {
+                const valore = (saldoVoce(movimenti, v) / 100).toLocaleString('it-IT', {style:'currency',currency:'EUR'});
+                return `<button type="button" aria-label="Rettifica ${v}, ${valore}" onclick="rettificaSaldo('${v}')"
+                    style="border:1px solid #8885;border-radius:12px;background:transparent;color:inherit;padding:10px;cursor:pointer;font:inherit;text-align:left">
+                    <span style="font-size:.85rem">${v} ✎</span><strong style="display:block;margin-top:4px;overflow-wrap:anywhere">${valore}</strong></button>`;
+            }).join('') : '';
             const saldo = saldoInCentesimi(movimenti) / 100;
             renderVerificaSaldo();
 
@@ -2441,7 +2469,7 @@
                         <div style="display: flex; flex-direction: column; flex: 1;">
                             <span style="font-weight: 600;">${escapeHTML(m.desc)}</span>
                             ${fuori ? '<small style="color:#65518b">Fuori conto</small>' : ''}
-                            <span style="font-size: 0.75rem; opacity: 0.65;">${escapeHTML(m.data)}${orarioInserimento(m)}${m.widget ? ' · Dal widget' : ''}</span>
+                            <span style="font-size: 0.75rem; opacity: 0.65;">${personale ? voceValida(m.voce) + ' · ' : ''}${escapeHTML(m.data)}${orarioInserimento(m)}${m.widget ? ' · Dal widget' : ''}</span>
                         </div>
                         <div style="display: flex; align-items: center; gap: 10px;">
                             <b style="color: ${col}; font-size: 1rem;">${sgn} ${impFmt} €</b>
@@ -2467,6 +2495,7 @@
             const isAcc = m.tipo === 'accredito';
             row.innerHTML = `
                 <div style="display: flex; flex-direction: column; gap: 6px; flex: 1;">
+                    ${personale ? `<select id="edit-voce-${id}" aria-label="Voce del saldo">${opzioniVoci(m.voce)}</select>` : ''}
                     <input id="edit-desc-${id}" type="text" value="${escapeHTML(m.desc)}"
                         style="border: 1px solid #ccc; border-radius: 6px; padding: 4px 8px; font-size: 0.9rem; width: 100%; box-sizing: border-box;" />
                     <input id="edit-data-${id}" type="date" value="${m.data.split('/').reverse().join('-')}" aria-label="Data movimento" />
@@ -2498,6 +2527,7 @@
                 alert('Controlla descrizione, importo e data.'); return;
             }
             const valori = valoriMovimento(tipo, cents, desc);
+            if (personale && valori) valori.voce = voceValida(campo('edit-voce-' + id).value);
             if (valori && await scriviFinanza(id, {active: true, date, ...valori}, editingFinanzeRevision)) annullaEditFinanza();
         }
 
@@ -2507,11 +2537,12 @@
             renderFinanzeUI();
         }
 
-        function rettificaSaldo() {
+        function rettificaSaldo(voce = "Conto") {
             if (!finanzePronte()) return;
-            const saldoAttuale = saldoInCentesimi(tuttiMovimentiFinanze()) / 100;
+            const movimenti = tuttiMovimentiFinanze();
+            const saldoAttuale = (personale ? saldoVoce(movimenti, voce) : saldoInCentesimi(movimenti)) / 100;
 
-            const input = prompt("Inserisci il nuovo saldo reale del conto (€):", saldoAttuale.toFixed(2));
+            const input = prompt(personale ? "Nuovo saldo " + voce + " (€) · Rettifica locale" : "Inserisci il nuovo saldo reale del conto (€):", saldoAttuale.toFixed(2));
             if (input === null) return;
             const nuovoSaldo = parseFloat(input.replace(',', '.'));
             if (isNaN(nuovoSaldo)) {
@@ -2535,6 +2566,7 @@
             };
 
             const payload = datiFinanza(item);
+            if (personale) payload.voce = voce;
             delete payload.uid; delete payload.sourceId; delete payload.revision;
             scriviFinanza('web_' + crypto.randomUUID(), payload);
         }
