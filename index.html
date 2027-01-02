@@ -92,6 +92,7 @@
                 gap: 10px;
                 align-items: stretch;
             }
+            main::after { margin: -8px -12px -12px -4px; }
             .button-grid { gap: clamp(4px, 0.8dvh, 7px); align-content: start; }
             main .nav-btn {
                 padding: 4px 6px;
@@ -573,7 +574,7 @@
             body:has(> dialog[open]) main::after { display: none; }
             main::after {
                 position: fixed;
-                inset: var(--workspace-top) 20px 20px calc(var(--sidebar-width) + 40px);
+                inset: 64px 0 0 calc(var(--sidebar-width) + 24px);
             }
             .button-grid {
                 flex: 1;
