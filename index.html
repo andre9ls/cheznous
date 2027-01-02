@@ -83,24 +83,35 @@
         }
 
         @media (max-width: 759.98px) {
-            body { padding: 12px; min-height: 100dvh; }
-            header { gap: 10px; margin-bottom: 14px; }
+            body { padding: 10px 0 max(6px, env(safe-area-inset-bottom)); min-height: 100dvh; }
+            header { padding: 0 8px; margin-bottom: 6px; }
             header h1 { font-size: 1.1rem; }
-            main {
+            main::after {
+                order: -1;
+                flex: none;
+                width: 100%;
+                aspect-ratio: 2 / 3;
+                margin: auto 0;
+            }
+            .sidebar {
                 display: grid;
-                grid-template-columns: clamp(112px, 32vw, 170px) 1fr;
-                gap: 10px;
-                align-items: stretch;
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+                gap: 4px;
+                padding: 6px 8px;
             }
-            main::after { margin: -8px -12px -12px -4px; }
-            .button-grid { gap: clamp(4px, 0.8dvh, 7px); align-content: start; }
+            .button-grid { display: contents; }
             main .nav-btn {
-                padding: 4px 6px;
-                min-height: clamp(34px, calc(8dvh - 12px), 44px);
-                font-size: 0.8125rem;
-                justify-content: flex-start;
-                text-align: left;
+                padding: 2px 0;
+                min-height: 44px;
+                font-size: clamp(0.75rem, 3.3vw, 0.875rem);
+                text-align: center;
             }
+            .nav-btn span { display: block; font-size: 1.15rem; }
+            body #account-bar { position: static; order: 1; align-self: flex-end; margin-right: 10px; }
+        }
+
+        @media (max-width: 759.98px) and (orientation: landscape) {
+            main::after { aspect-ratio: 3 / 2; }
         }
 
         .nav-btn {
@@ -468,6 +479,26 @@
             display: none;
         }
 
+        @media (max-width: 759.98px) {
+            #cerca-bar { align-self: center; height: 40px; }
+            #cerca-input { padding: 0 4px; text-align: center; }
+            #cerca-input::placeholder { font-size: 0.875rem; }
+            #cerca-icon { display: none; }
+            #cerca-input:focus {
+                position: absolute;
+                z-index: 1;
+                width: calc(100vw - 16px);
+                text-align: left;
+                padding: 0 12px;
+            }
+            #cerca-risultati {
+                top: auto;
+                bottom: calc(100% + 6px);
+                width: calc(100vw - 16px);
+                max-height: 48dvh;
+            }
+        }
+
         .cerca-item {
             display: flex;
             align-items: center;
@@ -744,17 +775,17 @@
                 <div id="cerca-risultati"></div>
             </div>
             <div class="button-grid">
-                <button class="nav-btn" onclick="apriFinanze()">💶 Finanze</button>
-                <button class="nav-btn" onclick="apriSpesa()">🛒 Spesa</button>
-                <button class="nav-btn" onclick="apriRicette()">📖 Ricette</button>
-                <button class="nav-btn" onclick="apriFreezer()">❄️ Freezer</button>
-                <button class="nav-btn" onclick="apriBevande()">🥤 Dispensa</button>
-                <button class="nav-btn" onclick="apriBagno()">🛁 Bagno</button>
-                <button class="nav-btn" onclick="apriFarmaci()">💊 Farmaci</button>
-                <button class="nav-btn" onclick="apriVarie()">🛠️ Varie</button>
-                <button class="nav-btn" onclick="apriCene()">🍽️ Cene</button>
-                <button class="nav-btn" onclick="apriPiante()">🪴 Piante</button>
-                <button class="nav-btn" onclick="apriStats()">📊 Settings &amp; Stats</button>
+                <button class="nav-btn" onclick="apriFinanze()"><span>💶</span> Finanze</button>
+                <button class="nav-btn" onclick="apriSpesa()"><span>🛒</span> Spesa</button>
+                <button class="nav-btn" onclick="apriRicette()"><span>📖</span> Ricette</button>
+                <button class="nav-btn" onclick="apriFreezer()"><span>❄️</span> Freezer</button>
+                <button class="nav-btn" onclick="apriBevande()"><span>🥤</span> Dispensa</button>
+                <button class="nav-btn" onclick="apriBagno()"><span>🛁</span> Bagno</button>
+                <button class="nav-btn" onclick="apriFarmaci()"><span>💊</span> Farmaci</button>
+                <button class="nav-btn" onclick="apriVarie()"><span>🛠️</span> Varie</button>
+                <button class="nav-btn" onclick="apriCene()"><span>🍽️</span> Cene</button>
+                <button class="nav-btn" onclick="apriPiante()"><span>🪴</span> Piante</button>
+                <button class="nav-btn" onclick="apriStats()"><span>📊</span> Settings &amp; Stats</button>
             </div>
         </div>
     </main>
