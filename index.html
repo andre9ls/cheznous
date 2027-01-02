@@ -169,8 +169,8 @@
             background: var(--color-beige); border: 1px solid #686e5055;
         }
         #stats-modal details[open] > summary { background: var(--color-green); margin-bottom: 12px; }
-        #finanze-stats .stats-table :is(td, th) { white-space: nowrap; min-width: auto; }
-        #finanze-stats td:last-child { font-weight: 700; }
+        :is(#finanze-stats, #personale-stats) .stats-table :is(td, th) { white-space: nowrap; min-width: auto; }
+        :is(#finanze-stats, #personale-stats) td:last-child { font-weight: 700; }
         .stats-buy { font-weight: 700; color: #664419; }
 
         /* ---- Modal ---- */
@@ -859,6 +859,10 @@
         <details id="finanze-stats">
             <summary>💶 Finanze · Cointestato</summary>
             <div id="finanze-stats-content"></div>
+        </details>
+        <details id="personale-stats">
+            <summary>💶 Finanze · Personale</summary>
+            <div id="personale-stats-content"></div>
         </details>
         <details id="piante-stats">
             <summary>🪴 Piante</summary>
@@ -1850,9 +1854,9 @@
         }
 
         function apriStats() {
-            renderStats();
             apriPannello('stats-modal');
             if (!personale && !novBusy) ascoltaNovelli();
+            renderStats();
             avviaMonitoraggio();
         }
 
@@ -1865,12 +1869,36 @@
         }
 
         function renderStatsFinanze() {
+            renderStatsPersonali();
             const content = document.getElementById('finanze-stats-content');
             if (!finanzeMigrate || !widgetCaricati || migrazioneFinanzeInCorso) {
                 content.textContent = 'In attesa della sincronizzazione delle finanze…';
                 return;
             }
-            const movimenti = movimentiFamiglia().filter(m => m.tipo !== 'fuori');
+            renderAndamentoConto(content, movimentiFamiglia());
+        }
+
+        function renderStatsPersonali() {
+            const content = campo('personale-stats-content');
+            if (!chiavePersonale) {
+                content.replaceChildren();
+                return;
+            }
+            if (novRef && !novReady && !novLegacy) {
+                content.textContent = campo('novelli-stato').textContent + ' ' + campo('avviso-personale').textContent;
+                return;
+            }
+            let righe;
+            try { righe = movimentiPersonali(); }
+            catch {
+                content.textContent = 'Archivio personale non disponibile in questo browser.';
+                return;
+            }
+            renderAndamentoConto(content, righe);
+        }
+
+        function renderAndamentoConto(content, righe) {
+            const movimenti = righe.filter(m => m.tipo !== 'fuori');
             if (!movimenti.length) {
                 content.textContent = 'Nessun movimento incluso nel saldo.';
                 return;
@@ -2153,7 +2181,8 @@
         }
 
         const localiVisibili = dati => righePersonali(dati).filter(m => !novelli.some(n => n.remoteId === m.id));
-        const tuttiMovimentiFinanze = () => personale ? [...localiVisibili(leggiPersonale()), ...novelli] : movimentiFamiglia();
+        const movimentiPersonali = () => [...localiVisibili(leggiPersonale()), ...novelli];
+        const tuttiMovimentiFinanze = () => personale ? movimentiPersonali() : movimentiFamiglia();
 
         function aggiornaPersonale(modifica) {
             try {
@@ -2188,7 +2217,7 @@
         }
 
         window.addEventListener('storage', e => {
-            if (personale && (!e.key || e.key === chiavePersonale)) renderFinanzeUI();
+            if ((personale || campo('stats-modal').open) && (!e.key || e.key === chiavePersonale)) renderFinanzeUI();
         });
         const escapeHTML = value => String(value).replace(/[&<>"']/g, c => ({
             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -2556,6 +2585,7 @@
         }
 
         function renderFinanzeUI() {
+            if (campo('stats-modal').open || !chiavePersonale) renderStatsPersonali();
             let movimenti;
             try { movimenti = tuttiMovimentiFinanze(); }
             catch {
