@@ -168,7 +168,7 @@
             cursor: pointer; padding: 14px; border-radius: 12px; font-weight: 700;
             background: var(--color-beige); border: 1px solid #686e5055;
         }
-        #stats-modal details[open] summary { background: var(--color-green); margin-bottom: 12px; }
+        #stats-modal details[open] > summary { background: var(--color-green); margin-bottom: 12px; }
         #finanze-stats .stats-table :is(td, th) { white-space: nowrap; min-width: auto; }
         #finanze-stats td:last-child { font-weight: 700; }
         .stats-buy { font-weight: 700; color: #664419; }
@@ -734,7 +734,7 @@
             content: ""; flex: none; width: 8px; height: 8px;
             border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
         }
-        #ricette-catalogo details[open] summary::after { transform: rotate(225deg); }
+        #ricette-catalogo details[open] > summary::after { transform: rotate(225deg); }
         #ricette-catalogo summary:hover { background: #686e5014; }
         #ricette-idee { margin-bottom: 10px; }
         #note_idee_ricette { display: block; width: calc(100% - 32px); margin: 0 16px 16px; }
@@ -784,7 +784,7 @@
 
             <button class="nav-btn" onclick="apriCene()">🍽️ Cene</button>
             <button class="nav-btn" onclick="apriPiante()">🪴 Piante</button>
-            <button class="nav-btn" onclick="apriStats()">📊 Stats</button>
+            <button class="nav-btn" onclick="apriStats()">📊 Settings &amp; Stats</button>
         </div>
     </main>
 
@@ -824,9 +824,38 @@
 
     <dialog id="stats-modal" class="stats-dialog" aria-labelledby="stats-title">
         <div class="panel-header">
-            <h2 id="stats-title">📊 Stats</h2>
+            <h2 id="stats-title">📊 Settings &amp; Stats</h2>
             <button type="button" class="panel-home" aria-label="Torna alla homepage" title="Torna alla homepage" onclick="this.closest('dialog').close()">X</button>
         </div>
+        <details id="money-settings">
+            <summary>⚙️ MoneyManager · Sincronizzazione bidirezionale</summary>
+            <section class="finanze-card" style="margin-bottom: 20px;" aria-labelledby="widget-title">
+                <h3 id="widget-title" style="font-size: 1rem; margin: 0;">Cointestato</h3>
+                <p id="widget-status" role="status" style="margin: 12px 0;">Caricamento collegamenti…</p>
+                <details>
+                    <summary style="cursor: pointer;">Configura collegamento e dettagli</summary>
+                    <p style="margin: 12px 0;">In MoneyManager apri i dettagli del collegamento ChezNous e copia il codice. Incollalo qui per condividere i movimenti del conto Cointestato.</p>
+                    <label for="widget-code">Codice del telefono</label>
+                    <input id="widget-code" class="finanze-input-field" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="128" placeholder="Incolla il codice da MoneyManager" style="width: 100%; margin: 8px 0;">
+                    <button type="button" id="widget-link" class="finanze-tipo-btn" onclick="collegaWidget()">Collega telefono</button>
+                    <p id="widget-link-status" role="status" style="margin-top: 12px;"></p>
+                    <p style="margin-top: 12px; font-size: 0.85rem;">Dopo il collegamento, premi «Verifica e sincronizza ora» nell’app. Il conto e lo storico di ChezNous si aggiornano in entrambe le direzioni.</p>
+                    <div id="widget-devices"></div>
+                </details>
+            </section>
+            <section hidden id="novelli" class="finanze-card" style="margin-bottom:16px">
+                <h3 style="font-size: 1rem; margin: 0;">Personale</h3>
+                <p id="novelli-stato" role="status" style="margin:10px 0"></p>
+                <button type="button" class="finanze-tipo-btn" hidden id="novelli-importa" onclick="importaNovelli()"></button>
+                <div id="novelli-conflitti"></div>
+                <details><summary>Configura collegamento e dettagli</summary>
+                    <p>Attiva “Conto personale ↔ ChezNous” in Personale e copia il codice. Il telefono deve essere già collegato in Cointestato.</p>
+                    <input class="finanze-input-field" id="novelli-id" placeholder="Codice del telefono" aria-label="Codice personale MoneyManager" autocomplete="off" style="width:100%;margin:10px 0">
+                    <button class="finanze-tipo-btn" onclick="associaNovelli()">Collega</button>
+                    <button class="finanze-tipo-btn" onclick="associaNovelli(true)">Nascondi su questo browser</button>
+                </details>
+            </section>
+        </details>
         <details id="finanze-stats">
             <summary>💶 Finanze · Cointestato</summary>
             <div id="finanze-stats-content"></div>
@@ -1111,34 +1140,6 @@
         </div>
 
         <p id="avviso-personale" hidden style="margin-bottom:16px;font-size:.9rem">Senza collegamento, le voci restano in questo browser.</p>
-        <section hidden id="novelli" class="finanze-card" style="margin-bottom:16px">
-            <strong>MoneyManager · Personale</strong>
-            <p id="novelli-stato" role="status" style="margin:10px 0"></p>
-            <button type="button" class="finanze-tipo-btn" hidden id="novelli-importa" onclick="importaNovelli()"></button>
-            <div id="novelli-conflitti"></div>
-            <details><summary>Gestisci telefono</summary>
-                <p>Attiva “Conto personale ↔ ChezNous” in Personale e copia il codice. Il telefono deve essere già collegato in Cointestato.</p>
-                <input class="finanze-input-field" id="novelli-id" placeholder="Codice del telefono" aria-label="Codice personale MoneyManager" autocomplete="off" style="width:100%;margin:10px 0">
-                <button class="finanze-tipo-btn" onclick="associaNovelli()">Collega</button>
-                <button class="finanze-tipo-btn" onclick="associaNovelli(true)">Nascondi su questo browser</button>
-            </details>
-        </section>
-
-        <section class="finanze-card" style="margin-bottom: 20px;" aria-labelledby="widget-title">
-            <h3 id="widget-title" style="font-size: 1rem; margin: 0;">Collegamento MoneyManager</h3>
-            <p id="widget-status" role="status" style="margin: 12px 0;">Caricamento collegamenti…</p>
-            <details>
-                <summary style="cursor: pointer;">Configura collegamento e dettagli</summary>
-                <p style="margin: 12px 0;">In MoneyManager apri i dettagli del collegamento ChezNous e copia il codice. Incollalo qui per condividere i movimenti del conto Cointestato.</p>
-                <label for="widget-code">Codice del telefono</label>
-                <input id="widget-code" class="finanze-input-field" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="128" placeholder="Incolla il codice da MoneyManager" style="width: 100%; margin: 8px 0;">
-                <button type="button" id="widget-link" class="finanze-tipo-btn" onclick="collegaWidget()">Collega telefono</button>
-                <p id="widget-link-status" role="status" style="margin-top: 12px;"></p>
-                <p style="margin-top: 12px; font-size: 0.85rem;">Dopo il collegamento, premi «Verifica e sincronizza ora» nell’app. Il conto e lo storico di ChezNous si aggiornano in entrambe le direzioni.</p>
-                <div id="widget-devices"></div>
-            </details>
-        </section>
-
         <div class="finanze-form" role="group" aria-label="Nuovo movimento">
             <div class="movimento-tipo">
                 <select class="finanze-input-field" id="voce-personale" aria-label="Conto" hidden></select>
@@ -1851,6 +1852,7 @@
         function apriStats() {
             renderStats();
             apriPannello('stats-modal');
+            if (!personale && !novBusy) ascoltaNovelli();
             avviaMonitoraggio();
         }
 
@@ -2018,7 +2020,8 @@
         }
 
         async function importaNovelli() {
-            if (!novReady || novBusy || editingFinanzeId) return;
+            if (!novReady || novBusy) return;
+            if (editingFinanzeId && personale) return alert('Completa prima la modifica in Finanze › Personale.');
             const dati = leggiPersonale();
             const locali = righePersonali(dati).filter(m => !novelli.some(n => n.remoteId === m.id));
             if (!locali.length || !confirm('Inviare ' + locali.length + ' voci locali al telefono? Verifica di non averle già inserite a mano in MoneyManager.')) return;
@@ -2056,7 +2059,8 @@
         }
 
         function associaNovelli(rimuovi = false) {
-            if (!personaleAndrea() || !personale || novBusy || editingFinanzeId) return;
+            if (!chiavePersonale || !personaleAndrea() || novBusy) return;
+            if (editingFinanzeId && personale) return alert('Completa prima la modifica in Finanze › Personale.');
             const id = campo('novelli-id').value.trim();
             if (!rimuovi && !codiceValido(id)) return alert('Copia il codice completo da Personale.');
             const key = chiavePersonale + '.telefono';
@@ -2079,7 +2083,7 @@
             const status = campo('novelli-stato');
             status.textContent = '';
             campo('novelli-id').value = '';
-            campo('novelli').hidden = !personale || !personaleAndrea();
+            campo('novelli').hidden = !chiavePersonale || !personaleAndrea() || (!personale && !campo('stats-modal').open);
             if (campo('novelli').hidden) return;
             let id;
             try { id = localStorage.getItem(chiavePersonale + '.telefono'); } catch { return; }
@@ -2177,7 +2181,6 @@
             campo('rettifica-famiglia').hidden = personale;
             campo('voce-personale').innerHTML = opzioniVoci('Conto');
             campo('avviso-personale').hidden = !personale;
-            campo('widget-title').closest('section').hidden = personale;
             campo('note_finanze').parentElement.hidden = personale;
             document.querySelectorAll('#finanze-modal .finanze-tipo-toggle [aria-pressed]').forEach((btn, i) =>
                 btn.setAttribute('aria-pressed', String(i === Number(personale))));
@@ -2567,7 +2570,11 @@
 
             if (!saldoEl || !listaEl) return;
 
-            const locali = personale && novReady ? localiVisibili(leggiPersonale()).length : 0;
+            let locali = 0;
+            if (novReady) {
+                try { locali = localiVisibili(leggiPersonale()).length; }
+                catch { campo('novelli-stato').textContent = 'Archivio personale locale non disponibile.'; }
+            }
             campo('novelli-importa').hidden = !locali;
             campo('novelli-importa').textContent = 'Invia al telefono le voci locali (' + locali + ')';
             campo('saldi-voci').innerHTML = personale ? vociSaldo.map(v => {
@@ -2946,6 +2953,7 @@
         document.querySelectorAll('body > dialog').forEach(panel => {
             panel.addEventListener('close', () => {
                 if (panel.open) return;
+                if (panel.id === 'stats-modal' && !personale && !novBusy) ascoltaNovelli();
                 document.querySelectorAll('.nav-btn[aria-controls="' + panel.id + '"]').forEach(button => {
                     button.setAttribute('aria-expanded', 'false');
                 });
